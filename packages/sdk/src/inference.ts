@@ -1,3 +1,4 @@
+import type { AgentInteractionRequest, AgentInteractionResponse } from "./interaction";
 import type { ToolResult, ToolSpec } from "./tools";
 
 export interface ModelInfo {
@@ -159,7 +160,13 @@ export type AgentEvent =
       output?: string;
       exitCode?: number;
     }
+  /** @deprecated Use the structured interaction variant; kept while providers migrate. */
   | { type: "permission"; request: { callId: string; title: string }; respond(allow: boolean): void }
+  | {
+      type: "interaction";
+      request: AgentInteractionRequest & { id?: string };
+      respond(response: AgentInteractionResponse): void | Promise<void>;
+    }
   | { type: "usage"; contextTokens?: number; inputTokens?: number; outputTokens?: number }
   | { type: "notice"; level: "info" | "warning" | "error"; text: string }
   /** The harness started compacting its own context; valet opens a compaction part and never compacts it. */

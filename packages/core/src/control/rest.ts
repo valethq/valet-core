@@ -380,6 +380,7 @@ export function restRoutes(deps: RestDeps): RestRoute[] {
           role: b.role as "user" | "assistant" | "system" | "tool",
           parts: b.parts as Parameters<Store["messages"]["create"]>[0]["parts"],
           ...(ctx.caller.actor === undefined ? {} : { authorPrincipalId: ctx.caller.actor.principalId }),
+          ...(b.delivery === undefined ? {} : { delivery: b.delivery as "queue" | "interrupt" }),
           ...(b.runId === undefined ? {} : { runId: String(b.runId) }),
           ...(b.status === undefined
             ? {}

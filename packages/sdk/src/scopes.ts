@@ -1,3 +1,4 @@
+import type { AgentRuntime } from "./agent";
 import type { ContextManager } from "./context";
 import type { Caller } from "./events";
 import type { IdentityProvider } from "./identity";
@@ -11,6 +12,7 @@ import type { ToolProvider } from "./tools";
 import type { Transport } from "./transport";
 
 export interface ValetScopes {
+  agent: AgentRuntime;
   inference: InferenceProvider;
   tools: ToolProvider;
   platform: MessagePlatform;

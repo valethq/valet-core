@@ -15,7 +15,11 @@ declare module "./events" {
       patch: Partial<Pick<Session, "title" | "color" | "status" | "settings">>;
     };
     "session.delete": { session: Session };
+    // spec-gap: identity-preserving tree move primitive for agent@1.
+    "session.move": { session: Session; projectId: string; sessions: Session[] };
     "message.create": { message: Message; parts: Part[] };
+    // spec-gap: copy primitive for agent@1 fork; payload copied is filled by the write.
+    "message.copy": { fromSessionId: string; toSessionId: string; throughSeq: number; copied: number };
     "message.complete": { message: Message };
     "run.start": { run: Run };
     "run.update": { run: Run };
