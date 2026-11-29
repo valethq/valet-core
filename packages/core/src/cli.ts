@@ -1,11 +1,14 @@
 #!/usr/bin/env bun
+import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import { CORE_API_VERSION } from "@valethq/sdk";
 import { defaultValetHome, loadConfig } from "./config";
 import { createControlServer } from "./control/index";
 import { boot } from "./kernel";
 import { discoverPlugins, resolvePlugins } from "./loader";
 import { createLogger } from "./log";
-import { buildModel, loadOverlay, withEnabled } from "./settings/index";
+import { SettingsService, withEnabled } from "./settings/index";
+import { createPluginStorage, defaultDbPath } from "./store";
 
 function flagValue(args: string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -64,21 +67,39 @@ async function start(args: string[]): Promise<number> {
 function doctor(args: string[]): number {
   const valetHome = flagValue(args, "--home") ?? defaultValetHome();
   let failures = 0;
+  let db: Database | undefined;
   try {
     const { configPath, config: fileConfig } = loadConfig(valetHome);
     console.log(`config: ${configPath}`);
     console.log(`valet home: ${valetHome}`);
     const silent = createLogger({ out: () => {} });
-    const config = withEnabled(fileConfig, loadOverlay(valetHome));
+    // Prepare in memory like boot. Only finishBoot writes migrations and starts watchers.
+    const dbPath = defaultDbPath(valetHome);
+    const settings = new SettingsService(
+      {
+        home: valetHome,
+        configPath,
+        log: silent,
+        kv: {
+          get(plugin, key) {
+            if (!existsSync(dbPath)) return undefined;
+            db ??= new Database(dbPath, { readonly: true });
+            if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'plugin_kv'").get()) {
+              return undefined;
+            }
+            return createPluginStorage(db, plugin).kv.get(key);
+          },
+          delete() {},
+        },
+        projectExists: () => false,
+        onLayerFileChange: async () => {},
+        onChanged() {},
+      },
+      fileConfig,
+    );
+    const config = withEnabled(fileConfig, settings.userOverlay);
     const records = discoverPlugins(config, silent);
-    resolvePlugins(records, config, silent, (rec) => {
-      try {
-        if (rec.manifest) buildModel(rec.manifest);
-        return undefined;
-      } catch (error) {
-        return (error as Error).message;
-      }
-    });
+    resolvePlugins(records, config, silent, (rec) => settings.prepare(rec));
     if (records.length === 0) {
       console.log("plugins: none discovered");
       return 0;
@@ -105,6 +126,8 @@ function doctor(args: string[]): number {
   } catch (error) {
     console.error(`valet doctor failed: ${errorMessage(error)}`);
     return 1;
+  } finally {
+    db?.close();
   }
   return failures > 0 ? 1 : 0;
 }
