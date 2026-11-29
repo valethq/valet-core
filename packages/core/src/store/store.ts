@@ -158,8 +158,9 @@ export class StoreView implements Store {
     name: N,
     payload: ValetEvents[N],
     write: (payload: ValetEvents[N]) => T,
+    committedPayload?: (value: T, payload: ValetEvents[N]) => ValetEvents[N],
   ): Promise<T | CancelledResult> {
-    const res = await this.#deps.bus.emitActionAs(caller, name, payload, write);
+    const res = await this.#deps.bus.emitActionAs(caller, name, payload, write, committedPayload);
     if (!res.cancelled) return res.value as T;
     if (res.denied) throw denialError(res.denied);
     return cancelledResult(res.cancelReason, res.denied);
@@ -266,29 +267,34 @@ export class StoreView implements Store {
         settings: patch.settings ?? current.settings,
         updatedAt: Date.now(),
       };
-      return this.#action(this.#caller, "project.update", { project: built }, ({ project: final }) =>
-        this.#deps.db.transaction(() => {
-          const fresh = this.projects.get(final.id);
-          if (!fresh) throw new Error(`unknown project "${final.id}"`);
-          const merged = overlayPatch<Project>(fresh, built, final, patch, [
-            "name",
-            "workspaceDir",
-            "settings",
-          ]);
-          merged.updatedAt = Date.now();
-          this.#deps.db
-            .query(
-              "UPDATE projects SET name = ?, workspace_dir = ?, settings = ?, updated_at = ? WHERE id = ?",
-            )
-            .run(
-              merged.name,
-              merged.workspaceDir,
-              JSON.stringify(merged.settings),
-              merged.updatedAt,
-              merged.id,
-            );
-          return merged;
-        })(),
+      return this.#action(
+        this.#caller,
+        "project.update",
+        { project: built },
+        ({ project: final }) =>
+          this.#deps.db.transaction(() => {
+            const fresh = this.projects.get(final.id);
+            if (!fresh) throw new Error(`unknown project "${final.id}"`);
+            const merged = overlayPatch<Project>(fresh, built, final, patch, [
+              "name",
+              "workspaceDir",
+              "settings",
+            ]);
+            merged.updatedAt = Date.now();
+            this.#deps.db
+              .query(
+                "UPDATE projects SET name = ?, workspace_dir = ?, settings = ?, updated_at = ? WHERE id = ?",
+              )
+              .run(
+                merged.name,
+                merged.workspaceDir,
+                JSON.stringify(merged.settings),
+                merged.updatedAt,
+                merged.id,
+              );
+            return merged;
+          })(),
+        (project, payload) => ({ ...payload, project }),
       );
     },
 
@@ -432,6 +438,7 @@ export class StoreView implements Store {
               );
             return merged;
           })(),
+        (session, payload) => ({ ...payload, session }),
       );
     },
 
@@ -573,39 +580,42 @@ export class StoreView implements Store {
         updatedAt: now,
       }));
       const caller = this.#callerWithAuthor(message.authorPrincipalId);
-      return this.#action(caller, "message.create", { message, parts }, (payload) =>
-        this.#deps.db.transaction(() => {
-          const drafted = payload.message;
-          if (drafted.runId !== null) this.#assertRun(drafted.sessionId, drafted.runId);
-          checkDelivery(drafted.meta.delivery);
-          const seqNow = claimSeq(this.#deps.db, drafted.sessionId, drafted.seq);
-          const msg = seqNow === drafted.seq ? drafted : { ...drafted, seq: seqNow };
-          // spec-gap: dev mode freezes the action payload, so after hooks keep the pre-commit seq if it had to change.
-          if (msg !== drafted && !Object.isFrozen(payload)) payload.message = msg;
-          this.#deps.db
-            .query(
-              `INSERT INTO messages (id, session_id, seq, role, author_principal_id, run_id, status, origin, meta, created_at, updated_at)
+      return this.#action(
+        caller,
+        "message.create",
+        { message, parts },
+        (payload) =>
+          this.#deps.db.transaction(() => {
+            const drafted = payload.message;
+            if (drafted.runId !== null) this.#assertRun(drafted.sessionId, drafted.runId);
+            checkDelivery(drafted.meta.delivery);
+            const seqNow = claimSeq(this.#deps.db, drafted.sessionId, drafted.seq);
+            const msg = seqNow === drafted.seq ? drafted : { ...drafted, seq: seqNow };
+            this.#deps.db
+              .query(
+                `INSERT INTO messages (id, session_id, seq, role, author_principal_id, run_id, status, origin, meta, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(
-              msg.id,
-              msg.sessionId,
-              msg.seq,
-              msg.role,
-              msg.authorPrincipalId,
-              msg.runId,
-              msg.status,
-              msg.origin === null ? null : JSON.stringify(msg.origin),
-              JSON.stringify(msg.meta),
-              msg.createdAt,
-              msg.updatedAt,
-            );
-          for (const part of payload.parts) this.#insertPart(part);
-          this.#deps.db
-            .query("UPDATE sessions SET last_message_at = ? WHERE id = ?")
-            .run(msg.createdAt, msg.sessionId);
-          return { message: msg, parts: payload.parts };
-        })(),
+              )
+              .run(
+                msg.id,
+                msg.sessionId,
+                msg.seq,
+                msg.role,
+                msg.authorPrincipalId,
+                msg.runId,
+                msg.status,
+                msg.origin === null ? null : JSON.stringify(msg.origin),
+                JSON.stringify(msg.meta),
+                msg.createdAt,
+                msg.updatedAt,
+              );
+            for (const part of payload.parts) this.#insertPart(part);
+            this.#deps.db
+              .query("UPDATE sessions SET last_message_at = ? WHERE id = ?")
+              .run(msg.createdAt, msg.sessionId);
+            return { message: msg, parts: payload.parts };
+          })(),
+        (result, payload) => ({ ...payload, message: result.message }),
       );
     },
 
