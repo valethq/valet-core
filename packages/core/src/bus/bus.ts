@@ -108,7 +108,7 @@ class CoreBusImpl implements CoreBus {
     name: N,
     payload: ValetEvents[N],
   ): Promise<EmitResult<ValetEvents[N]>> {
-    return this.#emit(caller, name, payload) as Promise<EmitResult<ValetEvents[N]>>;
+    return this.#emit(caller, name, payload);
   }
 
   emitActionAs<N extends EvName, T>(
@@ -116,8 +116,9 @@ class CoreBusImpl implements CoreBus {
     name: N,
     payload: ValetEvents[N],
     commit: (payload: ValetEvents[N]) => T,
+    committedPayload?: (value: T, payload: ValetEvents[N]) => ValetEvents[N],
   ): Promise<ActionResult<ValetEvents[N], T>> {
-    return this.#emit(caller, name, payload, commit as (payload: unknown) => unknown) as Promise<
+    return this.#emit(caller, name, payload, commit, committedPayload) as Promise<
       ActionResult<ValetEvents[N], T>
     >;
   }
@@ -192,12 +193,13 @@ class CoreBusImpl implements CoreBus {
 
   // ---- emit -------------------------------------------------------------
 
-  async #emit(
+  async #emit<P, T>(
     caller: Caller,
     name: string,
-    initialPayload: unknown,
-    commit?: (payload: unknown) => unknown,
-  ): Promise<EmitResult<unknown> & { value?: unknown }> {
+    initialPayload: P,
+    commit?: (payload: P) => T,
+    committedPayload?: (value: T, payload: P) => P,
+  ): Promise<EmitResult<P> & { value?: T }> {
     const parent = this.#scope.getStore();
     const depth = (parent?.depth ?? 0) + 1;
     if (depth > this.#maxDepth) {
@@ -223,14 +225,14 @@ class CoreBusImpl implements CoreBus {
       if (record.once) this.#remove(this.#hooks, name, record.id);
 
       let live = true;
-      const context: BeforeEvent<string, unknown> = {
+      const context: BeforeEvent<string, P> = {
         name,
         phase: "before",
         caller: stampedCaller,
         get payload() {
           return payload;
         },
-        set payload(next: unknown) {
+        set payload(next: P) {
           if (live) payload = dev ? deepFreeze(next) : next;
         },
         get cancelled() {
@@ -263,8 +265,14 @@ class CoreBusImpl implements CoreBus {
     }
 
     // 7.3: the action's write happens between the phases, on the final payload.
-    let value: unknown;
-    if (!cancelled && commit) value = commit(payload);
+    let value: T | undefined;
+    if (!cancelled && commit) {
+      value = commit(payload);
+      if (committedPayload) {
+        payload = committedPayload(value, payload);
+        if (dev) deepFreeze(payload);
+      }
+    }
 
     for (const record of after) {
       if (!this.#isRegistered(this.#hooks, name, record.id)) continue;
