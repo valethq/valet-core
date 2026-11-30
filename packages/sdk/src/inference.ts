@@ -167,6 +167,13 @@ export type AgentEvent =
       request: AgentInteractionRequest & { id?: string };
       respond(response: AgentInteractionResponse): void | Promise<void>;
     }
+  // spec-gap: async questions can outlast the run that asked them.
+  | {
+      type: "async-question";
+      request: AgentInteractionRequest & { kind: "question" };
+      /** Delivers a reply to the originating turn, or returns false if it no longer accepts input. */
+      steer(text: string): Promise<boolean>;
+    }
   | { type: "usage"; contextTokens?: number; inputTokens?: number; outputTokens?: number }
   | { type: "notice"; level: "info" | "warning" | "error"; text: string }
   /** The harness started compacting its own context; valet opens a compaction part and never compacts it. */

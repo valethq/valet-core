@@ -12,6 +12,8 @@ export interface AgentInteractionOption {
 export interface AgentInteractionRequest {
   kind: AgentInteractionKind;
   title: string;
+  /** Async questions remain answerable after the originating run ends. */
+  delivery?: "async";
   /** Plain-text or markdown description any client can render without knowing the provider. Required when detail is present. */
   summary?: string;
   callId?: string;
