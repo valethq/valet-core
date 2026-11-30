@@ -135,7 +135,12 @@ export interface AgentSession {
   /** Persisted on the session so it can be reopened after a restart. */
   readonly resumeId: string;
   prompt(
-    input: { content: ModelContent[]; preamble?: string },
+    input: {
+      content: ModelContent[];
+      preamble?: string;
+      /** spec-gap: rebuilds the prompt if the adapter replaces the native thread before sending this turn. */
+      reseed?: () => Promise<ModelContent[]>;
+    },
     signal: AbortSignal,
   ): AsyncIterable<AgentEvent>;
   /** Switches the open session to another model or other options; `options` replaces the previous ones whole. */
