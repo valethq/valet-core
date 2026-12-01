@@ -135,10 +135,7 @@ export interface ToolSurface {
 export interface AgentSession {
   /** Persisted on the session so it can be reopened after a restart. */
   readonly resumeId: string;
-  prompt(
-    input: { content: ModelContent[]; preamble?: string },
-    signal: AbortSignal,
-  ): AsyncIterable<AgentEvent>;
+  prompt(input: AgentPromptInput, signal: AbortSignal): AsyncIterable<AgentEvent>;
   /** Switches the open session to another model or other options; `options` replaces the previous ones whole. */
   setModel?(model: string, options: ModelOptions): Promise<void>;
   /**
@@ -148,6 +145,37 @@ export interface AgentSession {
   compact?(instructions: string | undefined, signal: AbortSignal): AsyncIterable<AgentEvent>;
   close(): Promise<void>;
 }
+
+export interface AgentPromptInput {
+  content: ModelContent[];
+  preamble?: string;
+  /** Full replacement content for a new harness session, including the current turn. */
+  reseed?: () => Promise<ModelContent[]>;
+}
+
+// spec-gap: the architecture describes boolean permission events but does not define structured interactions.
+export interface AgentInteractionOption {
+  id: string;
+  label: string;
+  tone?: "allow" | "deny" | "neutral";
+  persistence?: "once" | "session" | "always";
+}
+
+export interface AgentInteractionRequest {
+  kind: "permission" | "question" | "input";
+  delivery?: "async";
+  title: string;
+  summary?: string;
+  callId?: string;
+  detail?: unknown;
+  options?: AgentInteractionOption[];
+  inputSchema?: Record<string, unknown>;
+}
+
+export type AgentInteractionResponse =
+  | { type: "option"; optionId: string }
+  | { type: "text"; text: string }
+  | { type: "values"; values: Record<string, unknown> };
 
 export type AgentEvent =
   | { type: "text-delta"; text: string }
@@ -162,6 +190,15 @@ export type AgentEvent =
       exitCode?: number;
     }
   | { type: "permission"; request: { callId: string; title: string }; respond(allow: boolean): void }
+  | {
+      type: "interaction";
+      request: AgentInteractionRequest;
+      respond(response: AgentInteractionResponse): void | Promise<void>;
+      /** Reject a provider-specific answer before Valet records it. */
+      validateResponse?(response: AgentInteractionResponse): boolean;
+      /** Release a provider waiting on an interaction that Valet cannot deliver. */
+      cancel?(): void;
+    }
   | { type: "usage"; contextTokens?: number; inputTokens?: number; outputTokens?: number }
   | { type: "notice"; level: "info" | "warning" | "error"; text: string }
   /** The harness started compacting its own context; valet opens a compaction part and never compacts it. */

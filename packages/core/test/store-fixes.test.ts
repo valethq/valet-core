@@ -299,6 +299,42 @@ describe("runs", () => {
 });
 
 describe("parts", () => {
+  test("structured interaction parts persist and publish their complete payload", async () => {
+    const project = await makeProject();
+    const session = await makeSession(project.id);
+    const created = await view.messages.create({
+      sessionId: session.id,
+      role: "assistant",
+      status: "streaming",
+      parts: [],
+    });
+    if (isCancelled(created)) throw new Error("cancelled");
+    const data: PartData[] = [
+      {
+        type: "interaction-request",
+        interactionId: "answered",
+        request: { kind: "input", title: "Choose runner", inputSchema: { type: "object" } },
+      },
+      {
+        type: "interaction-response",
+        interactionId: "answered",
+        response: { type: "values", values: { runner: "test" } },
+        resolvedByPrincipalId: "operator",
+      },
+      { type: "interaction-expired", interactionId: "unanswered" },
+    ];
+    const completed: Part[] = [];
+    bus.forPlugin("valet-watch").onSignal("part.update", ({ part }) => {
+      const snapshot = part as Part;
+      if (snapshot.status === "complete") completed.push(snapshot);
+    });
+    for (const part of data) view.messages.openPart(created.message.id, part).close("complete");
+    const persisted = view.messages.list(session.id)[0]?.parts;
+    expect(persisted).toEqual(completed);
+    expect(persisted?.map((part) => part.data)).toEqual(data);
+    expect(persisted?.map((part) => part.type)).toEqual(data.map((part) => part.type));
+  });
+
   test("part.update carries the full part on replace and close", async () => {
     const project = await makeProject();
     const session = await makeSession(project.id);

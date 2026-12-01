@@ -1,7 +1,7 @@
 import type { Audience } from "./acl";
 import type { MessageDelivery } from "./agent";
 import type { Caller, Denial } from "./events";
-import type { ModelRef } from "./inference";
+import type { AgentInteractionRequest, AgentInteractionResponse, ModelRef } from "./inference";
 import type { PartTypes } from "./parttypes";
 import type { ChannelBinding } from "./platform";
 import type { Role, ToolResult } from "./tools";
@@ -101,6 +101,14 @@ export type PartData =
       status: "pending" | "running" | "done" | "error" | "cancelled" | "denied";
     }
   | { type: "file"; blobId: string; name: string; mime: string }
+  | { type: "interaction-request"; interactionId: string; request: AgentInteractionRequest }
+  | {
+      type: "interaction-response";
+      interactionId: string;
+      response: AgentInteractionResponse;
+      resolvedByPrincipalId?: string;
+    }
+  | { type: "interaction-expired"; interactionId: string }
   | { type: "notice"; level: "info" | "warn" | "error"; text: string } // "turn interrupted by restart", "exec job 12 finished"
   // by: "valet" or a harness label. Only a completed valet compaction with a summary changes valet's history.
   | {
