@@ -985,8 +985,6 @@ class DbPartWriter implements PartWriter {
   readonly #caller: Caller;
   readonly #sessionId: string;
   readonly #messageId: string;
-  /** null for parts that are written whole (compaction, file, notice) and never receive deltas. */
-  readonly #kind: "text" | "reasoning" | "tool-output" | null;
   readonly #idx: number;
   readonly #createdAt: number;
   #data: PartData;
@@ -1006,28 +1004,30 @@ class DbPartWriter implements PartWriter {
     this.#createdAt = part.createdAt;
     this.#updatedAt = part.updatedAt;
     this.#data = part.data;
-    this.#kind =
-      part.data.type === "text"
-        ? "text"
-        : part.data.type === "reasoning"
-          ? "reasoning"
-          : part.data.type === "tool-call"
-            ? "tool-output"
-            : null;
     deps.liveParts.set(part.id, this.#data);
   }
 
   append(delta: string): void {
     if (this.#closed) throw new Error(`part "${this.partId}" is closed`);
-    const kind = this.#kind;
-    if (kind === null) throw new Error(`part type "${this.#data.type}" takes replace(), not deltas`);
-    let offset = 0;
-    if (this.#data.type === "text" || this.#data.type === "reasoning") {
-      offset = this.#data.text.length;
-      this.#data = { ...this.#data, text: this.#data.text + delta };
-    } else if (this.#data.type === "tool-call") {
-      offset = (this.#data.output ?? "").length;
-      this.#data = { ...this.#data, output: (this.#data.output ?? "") + delta };
+    const data = this.#data;
+    let kind: "text" | "reasoning" | "tool-output";
+    let offset: number;
+    switch (data.type) {
+      case "text":
+      case "reasoning":
+        kind = data.type;
+        offset = data.text.length;
+        this.#data = { ...data, text: data.text + delta };
+        break;
+      case "tool-call": {
+        kind = "tool-output";
+        const output = data.output ?? "";
+        offset = output.length;
+        this.#data = { ...data, output: output + delta };
+        break;
+      }
+      default:
+        throw new Error(`part type "${data.type}" takes replace(), not deltas`);
     }
     this.#deps.liveParts.set(this.partId, this.#data);
     this.#deps.bus.signalAs(this.#caller, "message.delta", {

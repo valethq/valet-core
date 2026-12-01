@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CancelledResult, Part, PartData, Store, ValetEvents } from "@valethq/sdk";
+import type { CancelledResult, Part, PartData, Store, ValetEvents, ValetSignals } from "@valethq/sdk";
 import { createCoreBus, type CoreBus, openStore, type OpenedStore } from "../src/index";
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -353,6 +353,34 @@ describe("runs", () => {
 });
 
 describe("parts", () => {
+  test("a delta follows the current part type after replacement", async () => {
+    const project = await makeProject();
+    const session = await makeSession(project.id);
+    const created = await view.messages.create({
+      sessionId: session.id,
+      role: "assistant",
+      status: "streaming",
+      parts: [],
+    });
+    if (isCancelled(created)) throw new Error("cancelled");
+    const deltas: ValetSignals["message.delta"][] = [];
+    bus.forPlugin("valet-watch").onSignal("message.delta", (delta) => {
+      deltas.push(delta);
+    });
+    const writer = view.messages.openPart(created.message.id, { type: "notice", level: "info", text: "a" });
+    writer.replace({ type: "reasoning", text: "bb" });
+    writer.append("c");
+    writer.replace({ type: "tool-call", callId: "test", name: "test", input: {}, status: "running" });
+    writer.append("d");
+    writer.replace({ type: "notice", level: "info", text: "e" });
+    expect(() => writer.append("f")).toThrow('part type "notice" takes replace()');
+    writer.close("complete");
+    expect(deltas.map(({ kind, offset, delta }) => ({ kind, offset, delta }))).toEqual([
+      { kind: "reasoning", offset: 2, delta: "c" },
+      { kind: "tool-output", offset: 0, delta: "d" },
+    ]);
+  });
+
   test("structured interaction parts persist and publish their complete payload", async () => {
     const project = await makeProject();
     const session = await makeSession(project.id);
