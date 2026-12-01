@@ -182,29 +182,37 @@ export function resolvePlugins(
   let order = kahn(pending, edges);
 
   // Leftover nodes are in a cycle or downstream of one.
-  // Disjoint cycles get their own error; hard dependents cascade-fail below.
+  // Overlapping cycles form one group. Hard dependents cascade-fail below.
   const leftover = pending.filter((r) => !order.includes(r));
   if (leftover.length > 0) {
     const remaining = new Set(leftover.map((r) => r.id));
-    while (remaining.size > 0) {
-      const successors = new Map<string, string[]>();
-      for (const id of remaining) {
-        successors.set(
-          id,
-          [...(edges.get(id) ?? [])].filter((to) => remaining.has(to)),
-        );
+    const predecessors = new Map<string, Set<string>>();
+    for (const from of remaining) {
+      for (const to of edges.get(from) ?? []) {
+        if (!remaining.has(to)) continue;
+        const incoming = predecessors.get(to) ?? new Set();
+        incoming.add(from);
+        predecessors.set(to, incoming);
       }
-      const cycle = findCycle(remaining, successors);
-      if (!cycle) break;
-      for (const id of cycle) {
+    }
+    while (remaining.size > 0) {
+      const cycle = findCycle(remaining, edges);
+      const start = cycle?.[0];
+      if (!cycle || start === undefined) break;
+      const downstream = reachable(start, remaining, edges);
+      const upstream = reachable(start, remaining, predecessors);
+      const members = [...downstream].filter((id) => upstream.has(id)).sort();
+      const path = [...cycle, start].join(" -> ");
+      const detail = members.length === cycle.length ? path : `${path} (cycle group: ${members.join(", ")})`;
+      for (const id of members) {
         const rec = byId.get(id);
         if (rec) {
           rec.state = "failed";
-          rec.error = `dependency cycle: ${[...cycle, cycle[0]].join(" -> ")}`;
+          rec.error = `dependency cycle: ${detail}`;
         }
         remaining.delete(id);
       }
-      log.warn(`plugin dependency cycle: ${[...cycle, cycle[0]].join(" -> ")}`, { plugins: cycle });
+      log.warn(`plugin dependency cycle: ${detail}`, { plugins: members });
     }
 
     // A cycle failure cascades to hard dependents like any other failure.
@@ -277,29 +285,47 @@ function kahn(nodes: PluginRecord[], edges: Map<string, Set<string>>): PluginRec
   return order;
 }
 
+function reachable(
+  start: string,
+  ids: ReadonlySet<string>,
+  edges: ReadonlyMap<string, Set<string>>,
+): Set<string> {
+  const seen = new Set([start]);
+  for (const id of seen) {
+    for (const next of edges.get(id) ?? []) {
+      if (ids.has(next)) seen.add(next);
+    }
+  }
+  return seen;
+}
+
 /** Iterative three-color DFS; returns one cycle among `ids` (start node not repeated), or undefined. */
 function findCycle(
   ids: ReadonlySet<string>,
-  successors: ReadonlyMap<string, string[]>,
+  successors: ReadonlyMap<string, Set<string>>,
 ): string[] | undefined {
   const state = new Map<string, number>(); // 1 = visiting, 2 = done
   const stack: string[] = [];
   for (const start of ids) {
     if (state.has(start)) continue;
-    const frames: { id: string; next: number }[] = [{ id: start, next: 0 }];
+    const frames: { id: string; edges: Iterator<string> }[] = [
+      { id: start, edges: (successors.get(start) ?? []).values() },
+    ];
     state.set(start, 1);
     stack.push(start);
     while (frames.length > 0) {
-      const frame = frames[frames.length - 1] as { id: string; next: number };
-      const tos = successors.get(frame.id) ?? [];
-      if (frame.next < tos.length) {
-        const to = tos[frame.next++] as string;
+      const frame = frames[frames.length - 1];
+      if (!frame) break;
+      const next = frame.edges.next();
+      if (!next.done) {
+        const to = next.value;
+        if (!ids.has(to)) continue;
         const s = state.get(to) ?? 0;
         if (s === 1) return stack.slice(stack.indexOf(to));
         if (s === 0) {
           state.set(to, 1);
           stack.push(to);
-          frames.push({ id: to, next: 0 });
+          frames.push({ id: to, edges: (successors.get(to) ?? []).values() });
         }
       } else {
         frames.pop();

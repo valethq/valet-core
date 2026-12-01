@@ -210,6 +210,23 @@ describe("boot failure cleanup", () => {
 });
 
 describe("optional dependents of a cycle", () => {
+  test("all members of overlapping optional cycles fail, and acyclic soft dependents still load", () => {
+    const records = [
+      pending("opt-a", { optionalDependencies: { "opt-b": "^0.1.0" } }),
+      pending("opt-b", { optionalDependencies: { "opt-a": "^0.1.0" }, optionalRequires: ["letters@1"] }),
+      pending("opt-c", { optionalDependencies: { "opt-b": "^0.1.0" }, provides: ["letters@1"] }),
+      pending("opt-soft", { optionalDependencies: { "opt-c": "^0.1.0" } }),
+      pending("opt-hard", { dependencies: { "opt-c": "^0.1.0" } }),
+    ];
+    expect(resolvePlugins(records, config([]), log).map((rec) => rec.id)).toEqual(["opt-soft"]);
+    for (const id of ["opt-a", "opt-b", "opt-c"]) {
+      const record = records.find((entry) => entry.id === id);
+      expect(record?.state).toBe("failed");
+      expect(record?.error).toContain("cycle group: opt-a, opt-b, opt-c");
+    }
+    expect(records.find((rec) => rec.id === "opt-hard")?.error).toContain('dependency "opt-c" failed');
+  });
+
   test("optional dependents are ordered and hard dependents of the cycle fail", () => {
     const records = [
       pending("opt-a", { dependencies: { "opt-b": "^0.1.0" }, provides: ["letters@1"] }),
