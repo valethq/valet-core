@@ -384,10 +384,11 @@ describe("symlinked plugin directories", () => {
       join(plugins, "fx-plain", "manifest.json"),
       manifest.replace("fx-linked", "fx-plain").replace("linked", "plain"),
     );
-    symlinkSync(join(real, "fx-linked"), join(plugins, "fx-linked"));
-    writeFileSync(join(root, "a-file"), "x");
-    symlinkSync(join(root, "a-file"), join(plugins, "file-link"));
-    symlinkSync(join(root, "missing"), join(plugins, "broken"));
+    symlinkSync(join(real, "fx-linked"), join(plugins, "fx-linked"), "junction");
+    symlinkSync(join(root, "missing"), join(plugins, "broken"), "junction");
+    writeFileSync(join(plugins, "plain-file"), "x");
+    if (process.platform !== "win32")
+      symlinkSync(join(plugins, "plain-file"), join(plugins, "file-link"), "file");
 
     const found = discoverPlugins(config([plugins]), log).map((rec) => rec.id);
     expect(found.sort()).toEqual(["fx-linked", "fx-plain"]);

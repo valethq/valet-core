@@ -21,9 +21,11 @@ export function createSecrets(valetHome: string, log: Logger): Secrets {
       if (!isSecretName(name)) throw new Error(`invalid secret name "${name}"`);
       const path = join(valetHome, "secrets", name);
       if (existsSync(path)) {
-        const mode = statSync(path).mode & 0o777;
-        if (mode !== 0o600) {
-          log.warn(`secret "${name}" has mode ${mode.toString(8)}, expected 600`, { path });
+        if (process.platform !== "win32") {
+          const mode = statSync(path).mode & 0o777;
+          if (mode !== 0o600) {
+            log.warn(`secret "${name}" has mode ${mode.toString(8)}, expected 600`, { path });
+          }
         }
         return (await Bun.file(path).text()).trim();
       }
@@ -68,7 +70,7 @@ export function writeSecret(valetHome: string, name: string, value: string): voi
   const path = join(dir, name);
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, value, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
+  if (process.platform !== "win32") chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }
 

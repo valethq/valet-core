@@ -203,7 +203,8 @@ describe("control plane", () => {
     expect((await call("PUT", "/secrets/bad name", { value: "x" })).status).toBe(400);
     expect((await call("PUT", "/secrets/api-key", { value: "  k1 \n" })).status).toBe(200);
     expect(readFileSync(join(home, "secrets", "api-key"), "utf8")).toBe("k1");
-    expect(statSync(join(home, "secrets", "api-key")).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32")
+      expect(statSync(join(home, "secrets", "api-key")).mode & 0o777).toBe(0o600);
     expect(await (await call("GET", "/secrets")).json()).toEqual([{ name: "api-key", source: "file" }]);
     expect(await (await call("GET", "/secrets/api-key")).json()).toEqual({ name: "api-key", source: "file" });
     process.env.OTHER_KEY = "v";

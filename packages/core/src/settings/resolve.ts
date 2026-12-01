@@ -12,6 +12,8 @@ export interface Resolved {
 }
 
 const modeWarning = (path: string): string | undefined => {
+  // spec-gap: Windows reports synthetic POSIX mode bits; file access is governed by its ACL.
+  if (process.platform === "win32") return undefined;
   const mode = statSync(path).mode & 0o777;
   return (mode & 0o077) === 0 ? undefined : `${path} has mode ${mode.toString(8)}, expected 600`;
 };
@@ -118,7 +120,12 @@ export class CmdCache {
       let out: string | undefined;
       let error: string | undefined;
       try {
-        const proc = Bun.spawn(["/bin/sh", "-c", line], {
+        // spec-gap: cmd refs use the native command interpreter on Windows.
+        const command =
+          process.platform === "win32"
+            ? [process.env.ComSpec ?? "cmd.exe", "/d", "/s", "/c", line]
+            : ["/bin/sh", "-c", line];
+        const proc = Bun.spawn(command, {
           cwd: this.home,
           stdin: "ignore",
           stdout: "pipe",

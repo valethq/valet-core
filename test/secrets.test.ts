@@ -50,12 +50,15 @@ describe("secrets", () => {
     await expect(secrets.require("definitely-absent")).rejects.toThrow('missing secret "definitely-absent"');
   });
 
-  test("warns when the file mode is not 0600 but still reads it", async () => {
-    const dir = home();
-    writeFileSync(join(dir, "secrets", "loose"), "loose-secret", { mode: 0o644 });
-    const { log, warnings } = capture();
-    const secrets = createSecrets(dir, log);
-    expect(await secrets.get("loose")).toBe("loose-secret");
-    expect(warnings.join("\n")).toContain("mode");
-  });
+  test.skipIf(process.platform === "win32")(
+    "warns when the file mode is not 0600 but still reads it",
+    async () => {
+      const dir = home();
+      writeFileSync(join(dir, "secrets", "loose"), "loose-secret", { mode: 0o644 });
+      const { log, warnings } = capture();
+      const secrets = createSecrets(dir, log);
+      expect(await secrets.get("loose")).toBe("loose-secret");
+      expect(warnings.join("\n")).toContain("mode");
+    },
+  );
 });

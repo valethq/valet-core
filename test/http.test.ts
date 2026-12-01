@@ -28,7 +28,7 @@ async function up(config: Record<string, unknown>): Promise<ValetKernel> {
   const home = mkdtempSync(join(tmpdir(), "valet-http-"));
   const plugins = join(home, "first-party");
   mkdirSync(plugins);
-  symlinkSync(HTTP_PLUGIN, join(plugins, "http"));
+  symlinkSync(HTTP_PLUGIN, join(plugins, "http"), "junction");
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
@@ -104,7 +104,7 @@ describe("valet-http (transport@1)", () => {
     const home = mkdtempSync(join(tmpdir(), "valet-http-cli-"));
     const plugins = join(home, "first-party");
     mkdirSync(plugins);
-    symlinkSync(HTTP_PLUGIN, join(plugins, "http"));
+    symlinkSync(HTTP_PLUGIN, join(plugins, "http"), "junction");
     writeFileSync(
       join(home, "config.json"),
       JSON.stringify({

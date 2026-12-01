@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ServerFrame } from "@valethq/sdk";
 import { boot, type ControlServer, createControlServer, type ValetKernel } from "@valethq/core";
 
@@ -270,7 +270,7 @@ describe("project registration and folder browsing", () => {
     const created = await post(env.base, "/api/core/projects", { workspaceDir: `${dir}/` });
     expect(created.status).toBe(201);
     const project = (await created.json()) as { id: string; name: string; workspaceDir: string };
-    expect(project.name).toBe(dir.split("/").pop() as string);
+    expect(project.name).toBe(basename(dir));
     expect(project.workspaceDir).not.toEndWith("/");
 
     expect((await post(env.base, "/api/core/projects", { workspaceDir: dir })).status).toBe(409);

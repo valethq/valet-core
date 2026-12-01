@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import type { Logger, PluginSettings, SettingSource } from "@valethq/sdk";
 import { sameConfig, type ValetConfig } from "../config";
 import type { PluginRecord } from "../loader";
@@ -723,7 +723,13 @@ export class SettingsService {
   }
 
   /** A user save must keep every (healthy) project override valid for the keys it touched. */
-  private async checkProjectsFor(e: Entry, model: Model, values: Block, keys: string[], res: ResolveResult): Promise<void> {
+  private async checkProjectsFor(
+    e: Entry,
+    model: Model,
+    values: Block,
+    keys: string[],
+    res: ResolveResult,
+  ): Promise<void> {
     const errors: PathErrors = {};
     for (const [pid, layer] of e.projects) {
       if (e.projectIssues.has(pid)) continue;
@@ -907,7 +913,7 @@ export class SettingsService {
     const home = this.deps.home;
     const isLayer =
       path === settingsPath(home) || path === join(home, "config.toml") || path === join(home, "config.json");
-    const projectDir = `${projectDataDir(home)}/`;
+    const projectDir = `${projectDataDir(home)}${sep}`;
     void this.enqueue(async () => {
       if (isLayer || path.startsWith(projectDir)) {
         const text = readText(path);
@@ -917,7 +923,7 @@ export class SettingsService {
           await this.deps.onLayerFileChange();
           return;
         }
-        const rel = path.slice(projectDir.length).split("/");
+        const rel = path.slice(projectDir.length).split(sep);
         if (rel.length === 2 && rel[1] === "settings.json")
           this.projectFileChanged(rel[0] as string, path, text);
         return;

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { FsError, listDirs, makeDir, normalizeDir } from "../src/control/fs";
 
 const root = mkdtempSync(join(tmpdir(), "valet-fs-"));
@@ -11,12 +11,12 @@ mkdirSync(join(root, "beta"));
 mkdirSync(join(root, "Alpha"));
 mkdirSync(join(root, ".hidden"));
 writeFileSync(join(root, "file.txt"), "x");
-symlinkSync(join(root, "beta"), join(root, "link"));
+symlinkSync(join(root, "beta"), join(root, "link"), "junction");
 
 describe("normalizeDir", () => {
   test("resolves symlinks and trailing slashes", async () => {
     const real = await normalizeDir(`${join(root, "link")}/`);
-    expect(real).toEndWith("/beta");
+    expect(real).toBe(join(root, "beta"));
   });
   test("rejects relative, missing and non-directory paths", async () => {
     await expect(normalizeDir("beta")).rejects.toBeInstanceOf(FsError);
@@ -36,7 +36,7 @@ describe("listDirs", () => {
   });
   test("defaults to home and has no parent at the root", async () => {
     expect((await listDirs(null)).path).toBe((await listDirs(null)).home);
-    expect((await listDirs("/")).parent).toBeNull();
+    expect((await listDirs(parse(root).root)).parent).toBeNull();
   });
 });
 

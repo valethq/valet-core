@@ -1,5 +1,5 @@
 import { existsSync, type FSWatcher, mkdirSync, watch } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 /**
  * Directory watches, debounced per file: rename-over writes break file-level watches, so each watched file is
@@ -26,7 +26,7 @@ export class DirWatcher {
   /** Watches every file under `dir` (recursive), creating the directory if needed. */
   tree(dir: string): void {
     mkdirSync(dir, { recursive: true });
-    this.prefixes.add(`${dir}/`);
+    this.prefixes.add(`${dir}${sep}`);
     this.dir(dir, true);
   }
 

@@ -210,12 +210,12 @@ describe("settings v3: saves", () => {
 
   test("cmd refs resolve on read in the background and fire onConfigChange when they land", async () => {
     const { kernel } = await up();
-    await kernel.updateSettings("fx-v3", { config: { header: "x-${cmd:printf hello}" } });
+    await kernel.updateSettings("fx-v3", { config: { header: "x-${cmd:echo hello}" } });
     expect(v3().ctx.config.header).toBeUndefined();
     await kernel.settingsService.cmd.settle();
     await kernel.settingsService.enqueue(async () => {});
     expect(v3().ctx.config.header).toBe("x-hello");
-    expect(v3().calls.at(-1)?.header).toBe("x-${cmd:printf hello}");
+    expect(v3().calls.at(-1)?.header).toBe("x-${cmd:echo hello}");
   });
 
   test("a throwing listener keeps the save and reports a scrubbed restartRequired", async () => {
@@ -247,7 +247,7 @@ describe("settings v3: saves", () => {
     const { kernel } = await up({ config: { extra: ["a", "${env:FX_NOPE}", "c"] } });
     expect(v3().ctx.config.extra).toEqual(["a", null, "c"]);
     expect(docOf(kernel)?.issues?.["extra[1]"]).toContain("${env:FX_NOPE} is not set");
-    await kernel.updateSettings("fx-v3", { config: { extra: ["a", "${cmd:printf b}", "c"] } });
+    await kernel.updateSettings("fx-v3", { config: { extra: ["a", "${cmd:echo b}", "c"] } });
     expect(v3().ctx.config.extra).toEqual(["a", null, "c"]);
     await kernel.settingsService.cmd.settle();
     await kernel.settingsService.enqueue(async () => {});
@@ -256,20 +256,20 @@ describe("settings v3: saves", () => {
 
   test("reading the settings list does not start cmd runs", async () => {
     const { kernel } = await up();
-    await kernel.updateSettings("fx-v3", { config: { header: "${cmd:printf a}" } });
+    await kernel.updateSettings("fx-v3", { config: { header: "${cmd:echo a}" } });
     docOf(kernel);
     await kernel.settingsService.cmd.settle();
-    expect(kernel.settingsService.cmd.peek("${cmd:printf a}")).toBeUndefined();
+    expect(kernel.settingsService.cmd.peek("${cmd:echo a}")).toBeUndefined();
   });
 
   test("a save that stops using a cmd ref forgets its cache entry", async () => {
     const { kernel } = await up();
-    await kernel.updateSettings("fx-v3", { config: { header: "${cmd:printf a}" } });
+    await kernel.updateSettings("fx-v3", { config: { header: "${cmd:echo a}" } });
     void v3().ctx.config;
     await kernel.settingsService.cmd.settle();
-    expect(kernel.settingsService.cmd.peek("${cmd:printf a}")).toBe("a");
+    expect(kernel.settingsService.cmd.peek("${cmd:echo a}")).toBe("a");
     await kernel.updateSettings("fx-v3", { config: { header: "plain" } });
-    expect(kernel.settingsService.cmd.peek("${cmd:printf a}")).toBeUndefined();
+    expect(kernel.settingsService.cmd.peek("${cmd:echo a}")).toBeUndefined();
   });
 
   test("readonly inputs inside list items and map values can't change; added items are free", async () => {

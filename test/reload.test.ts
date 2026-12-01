@@ -71,7 +71,7 @@ describe("config reload", () => {
     const { kernel, home } = await up();
     writeFileSync(
       join(home, "config.toml"),
-      `pluginPaths = ["${fxRoot("reload")}"]\n[plugins.fx-live.config]\nn = 7\n`,
+      `pluginPaths = [${JSON.stringify(fxRoot("reload"))}]\n[plugins.fx-live.config]\nn = 7\n`,
     );
     const result = await kernel.reload();
     expect(result.changed).toEqual(["fx-live"]);
