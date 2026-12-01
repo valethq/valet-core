@@ -215,14 +215,20 @@ export async function boot(opts: BootOptions = {}): Promise<ValetKernel> {
     const inventory: CtxDeps["inventory"] = Object.freeze({
       coreVersion: VALET_VERSION,
       list: () =>
-        records.map(({ id, dir, state, manifest }) => ({
-          id,
-          dir,
-          state,
-          ...(manifest ? { version: manifest.version, description: manifest.description } : {}),
-          provides: [...(manifest?.provides ?? [])],
-          eventNamespace: manifest?.events?.namespace ?? id.replace(/^valet-/, ""),
-        })),
+        records.map(({ id, dir, state, manifest }) => {
+          const namespace = manifest?.events?.namespace;
+          return {
+            id,
+            dir,
+            state,
+            ...(typeof manifest?.version === "string" ? { version: manifest.version } : {}),
+            ...(typeof manifest?.description === "string" ? { description: manifest.description } : {}),
+            provides: Array.isArray(manifest?.provides)
+              ? manifest.provides.filter((scope) => typeof scope === "string")
+              : [],
+            eventNamespace: typeof namespace === "string" ? namespace : id.replace(/^valet-/, ""),
+          };
+        }),
     });
     const ctxDeps: CtxDeps = {
       valetHome,

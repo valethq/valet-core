@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BootOptions, type ValetKernel, boot } from "@valethq/core";
@@ -103,7 +103,21 @@ describe("kernel boot", () => {
 
   test("active plugins can read independent inventory snapshots of the resolved loader", async () => {
     resetGlobals();
-    await track(bootScenario("order", { config: { plugins: { "valet-aaa": { enabled: false } } } }));
+    const invalid = tempHome();
+    const dir = join(invalid, "valet-invalid");
+    mkdirSync(dir);
+    writeFileSync(
+      join(dir, "manifest.json"),
+      JSON.stringify({ id: "valet-invalid", version: 42, provides: {}, events: { namespace: {} } }),
+    );
+    await track(
+      bootScenario("order", {
+        config: {
+          pluginPaths: [join(FIXTURES, "order"), invalid],
+          plugins: { "valet-aaa": { enabled: false } },
+        },
+      }),
+    );
     const inventory = globals().__valet_inventory;
     expect(inventory?.coreVersion).toMatch(/^\d+\.\d+\.\d+$/);
     const items = inventory?.list() ?? [];
@@ -113,6 +127,13 @@ describe("kernel boot", () => {
       eventNamespace: "base",
     });
     expect(items.find(({ id }) => id === "valet-aaa")?.state).toBe("disabled");
+    expect(items.find(({ id }) => id === "valet-invalid")).toEqual({
+      id: "valet-invalid",
+      dir,
+      state: "failed",
+      provides: [],
+      eventNamespace: "invalid",
+    });
     expect(inventory?.list()[0]).not.toBe(items[0]);
   });
 
