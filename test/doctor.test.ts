@@ -66,13 +66,17 @@ test("doctor reports a malformed raw pattern and continues checking sibling plug
     join(home, "config.json"),
     JSON.stringify({
       pluginPaths: [plugins, fxRoot("badconfig")],
-      plugins: { "fx-broken-pattern": { config: { token: "present" } } },
+      plugins: {
+        "fx-broken-pattern": { config: { token: "present" } },
+        "valet-needs-config": { config: { token: "present" } },
+      },
     }),
   );
   const result = doctor(home);
   expect(result.code).toBe(1);
   expect(result.output).toMatch(/failed\s+fx-broken-pattern@[^\n]*configSchema\.properties\.token\.pattern/);
   expect(result.output).toMatch(/ok\s+valet-sibling/);
+  expect(result.output).toMatch(/ok\s+valet-needs-config/);
 });
 
 test("doctor reads uncheckpointed legacy KV values without moving them", () => {
