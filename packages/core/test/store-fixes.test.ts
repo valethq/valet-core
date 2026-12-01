@@ -218,13 +218,17 @@ describe("project and session updates", () => {
       watch.after("session.update", ({ payload }) => {
         records.push(payload.session);
       });
-      const updatedProject = await view.projects.update(project.id, { name: "renamed" });
+      const updatedProject = await view.projects.update(project.id, {
+        name: "renamed",
+        settings: { toJSON: () => ({ persona: "from plugin" }) },
+      });
       const updatedSession = await view.sessions.update(session.id, { title: "new" });
       if (isCancelled(updatedProject) || isCancelled(updatedSession)) throw new Error("cancelled");
       expect(records).toEqual([updatedProject, updatedSession]);
       expect(records.map(Object.isFrozen)).toEqual([true, true]);
-      expect(Object.isFrozen(updatedProject.settings)).toBe(false);
       expect([updatedProject, updatedSession].map(Object.isFrozen)).toEqual([false, false]);
+      expect(Object.isFrozen(updatedSession.settings)).toBe(false);
+      expect(view.projects.get(project.id)?.settings).toEqual({ persona: "from plugin" });
     } finally {
       devStore.close();
     }

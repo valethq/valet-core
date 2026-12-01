@@ -17,7 +17,7 @@ import {
   type ValetEvents,
   type ValetSignals,
 } from "@valethq/sdk";
-import { deepFreeze } from "./freeze";
+import { deepFreeze, freezeSnapshot } from "./freeze";
 import {
   CORE_EVENT_NAMESPACES,
   type ActionResult,
@@ -270,7 +270,8 @@ class CoreBusImpl implements CoreBus {
       value = commit(payload);
       if (committedPayload) {
         payload = committedPayload(value, payload);
-        if (dev) payload = deepFreeze(structuredClone(payload));
+        // spec-gap: hooks get a frozen snapshot without freezing the store's returned record.
+        if (dev) payload = freezeSnapshot(payload);
       }
     }
 
