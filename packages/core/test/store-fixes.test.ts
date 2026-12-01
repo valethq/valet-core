@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +47,43 @@ function partRow(partId: string): { type: string; data: PartData; status: string
 }
 
 describe("message seq", () => {
+  test("a page batches part reads and preserves empty messages, live text and part order", async () => {
+    const project = await makeProject();
+    const session = await makeSession(project.id);
+    const other = await makeSession(project.id);
+    for (const sessionId of [session.id, other.id]) {
+      for (let seq = 1; seq <= 5; seq++) {
+        await view.messages.create({
+          sessionId,
+          role: "user",
+          parts: seq === 3 ? [] : [{ type: "text", text: `${sessionId}/${seq}` }],
+        });
+      }
+    }
+    const last = view.messages.list(session.id, { beforeSeq: 5, limit: 1 })[0];
+    if (!last) throw new Error("missing fixture message");
+    const writer = view.messages.openPart(last.message.id, { type: "text", text: "" });
+    writer.append("pending");
+    const query = spyOn(store.db, "query");
+    try {
+      const page = view.messages.list(session.id, { beforeSeq: 5, limit: 3 });
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(page.map((entry) => entry.message.seq)).toEqual([2, 3, 4]);
+      expect(page.map((entry) => entry.parts.map((p) => p.data))).toEqual([
+        [{ type: "text", text: `${session.id}/2` }],
+        [],
+        [
+          { type: "text", text: `${session.id}/4` },
+          { type: "text", text: "pending" },
+        ],
+      ]);
+      expect(view.messages.list(session.id, { limit: 0 })).toEqual([]);
+    } finally {
+      query.mockRestore();
+      writer.close("complete");
+    }
+  });
+
   test("concurrent creates with an async before hook get distinct seqs", async () => {
     bus.forPlugin("valet-agent").before("message.create", async () => {});
     const seen: number[] = [];

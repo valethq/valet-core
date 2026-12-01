@@ -507,11 +507,23 @@ export class StoreView implements Store {
       const rows = this.#deps.db
         .query(`SELECT * FROM messages WHERE ${where} ORDER BY seq DESC${limit}`)
         .all(...params) as Record<string, unknown>[];
-      rows.reverse();
-      return rows.map((row) => ({
-        message: rowToMessage(row),
-        parts: this.#partsOf(row.id as string),
-      }));
+      const page = rows.reverse().map((row) => ({ message: rowToMessage(row), parts: [] as Part[] }));
+      const first = page[0];
+      const last = page.at(-1);
+      if (!first || !last) return page;
+      const partsByMessage = new Map(page.map(({ message, parts }) => [message.id, parts]));
+      const partRows = this.#deps.db
+        .query<Record<string, unknown>, [string, number, number]>(
+          `SELECT p.* FROM messages m JOIN parts p ON p.message_id = m.id
+           WHERE m.session_id = ? AND m.seq BETWEEN ? AND ? ORDER BY m.seq, p.idx`,
+        )
+        .all(sessionId, first.message.seq, last.message.seq);
+      for (const row of partRows) {
+        const part = rowToPart(row);
+        part.data = this.#deps.liveParts.get(part.id) ?? part.data;
+        partsByMessage.get(part.messageId)?.push(part);
+      }
+      return page;
     },
 
     create: async (m: {
@@ -658,17 +670,6 @@ export class StoreView implements Store {
         part.createdAt,
         part.updatedAt,
       );
-  }
-
-  #partsOf(messageId: string): Part[] {
-    const rows = this.#deps.db
-      .query("SELECT * FROM parts WHERE message_id = ? ORDER BY idx")
-      .all(messageId) as Record<string, unknown>[];
-    return rows.map((row) => {
-      const part = rowToPart(row);
-      const live = this.#deps.liveParts.get(part.id);
-      return live === undefined ? part : { ...part, data: live };
-    });
   }
 
   // ---- runs ---------------------------------------------------------------
