@@ -41,21 +41,58 @@ test("doctor reports invalid effective config and accepts a valid user override"
   expect(readdirSync(home).sort()).toEqual(["config.json", "settings.json"]);
 });
 
-test("doctor validates migrated KV values without moving them", () => {
+test("doctor reports a malformed raw pattern and continues checking sibling plugins", () => {
+  const home = homeFor([fxRoot("badconfig")], {});
+  const plugins = join(home, "plugins");
+  const broken = join(plugins, "fx-broken-pattern");
+  mkdirSync(broken, { recursive: true });
+  writeFileSync(
+    join(broken, "manifest.json"),
+    JSON.stringify({
+      schema: 1,
+      id: "fx-broken-pattern",
+      name: "Broken pattern",
+      version: "0.1.0",
+      main: "./index.ts",
+      valet: "^0.1.0",
+      configSchema: {
+        type: "object",
+        properties: { token: { type: "string", pattern: "[" } },
+      },
+    }),
+  );
+  writeFileSync(join(broken, "index.ts"), "export default {};");
+  writeFileSync(
+    join(home, "config.json"),
+    JSON.stringify({
+      pluginPaths: [plugins, fxRoot("badconfig")],
+      plugins: { "fx-broken-pattern": { config: { token: "present" } } },
+    }),
+  );
+  const result = doctor(home);
+  expect(result.code).toBe(1);
+  expect(result.output).toMatch(/failed\s+fx-broken-pattern@[^\n]*configSchema\.properties\.token\.pattern/);
+  expect(result.output).toMatch(/ok\s+valet-sibling/);
+});
+
+test("doctor reads uncheckpointed legacy KV values without moving them", () => {
   const home = homeFor([fxRoot("settings-v3")]);
   expect(doctor(home).code).toBe(0);
   expect(readdirSync(home)).toEqual(["config.json"]);
   const db = new Database(join(home, "valet.sqlite"), { create: true });
   try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
     db.exec("CREATE TABLE plugin_kv (plugin TEXT, key TEXT, value TEXT)");
     db.query("INSERT INTO plugin_kv VALUES (?, ?, ?)").run("fx-v3", "note", "123");
+    const files = readdirSync(home).sort();
+    expect(files).toContain("valet.sqlite-wal");
     const invalid = doctor(home);
     expect(invalid.code).toBe(1);
     expect(invalid.output).toContain("note: expected string");
     db.query("UPDATE plugin_kv SET value = ?").run(JSON.stringify("old"));
     expect(doctor(home).code).toBe(0);
     expect(db.query("SELECT value FROM plugin_kv").get()).toEqual({ value: JSON.stringify("old") });
-    expect(readdirSync(home).sort()).toEqual(["config.json", "valet.sqlite"]);
+    expect(readdirSync(home).sort()).toEqual(files);
   } finally {
     db.close();
   }
