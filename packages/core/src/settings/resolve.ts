@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { expandHome } from "../paths";
@@ -121,32 +122,36 @@ export class CmdCache {
       let error: string | undefined;
       try {
         // spec-gap: cmd refs use the native command interpreter on Windows.
-        const command =
-          process.platform === "win32"
-            ? [process.env.ComSpec ?? "cmd.exe", "/d", "/s", "/c", line]
-            : ["/bin/sh", "-c", line];
-        const proc = Bun.spawn(command, {
-          cwd: this.home,
-          stdin: "ignore",
-          stdout: "pipe",
-          stderr: "pipe",
-          env: process.env,
+        const windows = process.platform === "win32";
+        const proc = spawn(
+          windows ? (process.env.ComSpec ?? "cmd.exe") : "/bin/sh",
+          windows ? ["/d", "/s", "/c", `"${line}"`] : ["-c", line],
+          {
+            cwd: this.home,
+            stdio: ["ignore", "pipe", "ignore"],
+            windowsHide: true,
+            windowsVerbatimArguments: windows,
+          },
+        );
+        let stdout = "";
+        proc.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+          stdout += chunk;
+        });
+        const finished = new Promise<number | null>((resolve, reject) => {
+          proc.once("error", reject);
+          proc.once("close", resolve);
         });
         let expire: (v: undefined) => void = () => {};
         const timeout = new Promise<undefined>((done) => {
           expire = done;
         });
         const timer = setTimeout(() => expire(undefined), this.timeoutMs);
-        const result = await Promise.race([
-          Promise.all([new Response(proc.stdout).text(), proc.exited]),
-          timeout,
-        ]);
-        clearTimeout(timer);
+        const result = await Promise.race([finished, timeout]).finally(() => clearTimeout(timer));
         if (result === undefined) {
           proc.kill("SIGKILL");
           error = `${ref} timed out after ${this.timeoutMs}ms`;
-        } else if (result[1] !== 0) error = `${ref} exited with ${result[1]}`;
-        else out = result[0].trim();
+        } else if (result !== 0) error = `${ref} exited with ${result}`;
+        else out = stdout.trim();
       } catch (err) {
         error = `${ref} failed to start: ${(err as Error).message}`;
       }

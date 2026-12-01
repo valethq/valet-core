@@ -412,6 +412,15 @@ describe("refs", () => {
     await slow.settle();
     expect(slow.read("${cmd:sleep 5}", "sleep 5", 60_000).error).toContain("timed out");
   });
+
+  test("cmd refs preserve quoting around a command path", async () => {
+    const cache = new CmdCache(tmpdir(), () => {});
+    const command = `"${process.execPath}" --version`;
+    const ref = `${"$"}{cmd:${command}}`;
+    expect(cache.read(ref, command, 60_000)).toEqual({});
+    await cache.settle();
+    expect(cache.peek(ref)).toBe(Bun.version);
+  });
 });
 
 describe("migration", () => {
