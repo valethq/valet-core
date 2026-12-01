@@ -16,6 +16,28 @@ export type PathErrors = Record<string, string>;
 
 const isRecord = (v: unknown): v is Block => typeof v === "object" && v !== null && !Array.isArray(v);
 
+function checkPatterns(schema: unknown, path: string): void {
+  if (!isRecord(schema)) return;
+  if (typeof schema.pattern === "string") {
+    try {
+      new RegExp(schema.pattern, "u");
+    } catch {
+      throw new DocError([`${path}.pattern: invalid regular expression`]);
+    }
+  }
+  if (isRecord(schema.properties)) {
+    for (const [key, child] of Object.entries(schema.properties))
+      checkPatterns(child, `${path}.properties.${key}`);
+  }
+  for (const key of ["items", "additionalProperties", "propertyNames"])
+    checkPatterns(schema[key], `${path}.${key}`);
+  for (const key of ["anyOf", "oneOf"]) {
+    const branches = schema[key];
+    if (Array.isArray(branches))
+      for (const [index, child] of branches.entries()) checkPatterns(child, `${path}.${key}[${index}]`);
+  }
+}
+
 /** A plugin's settings, compiled once per manifest: a v3 document, or a raw configSchema. */
 export interface Model {
   doc?: CompiledDoc;
@@ -51,6 +73,7 @@ export function buildModel(manifest: PluginManifest): Model {
     return model;
   }
   const raw = manifest.configSchema;
+  checkPatterns(raw, "configSchema");
   const defaults: Block = {};
   if (isRecord(raw?.properties))
     for (const [k, p] of Object.entries(raw.properties))
