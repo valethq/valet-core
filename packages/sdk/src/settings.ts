@@ -166,6 +166,8 @@ export type SettingSource = "default" | "file" | "settings" | "project";
 
 /** One plugin's settings as the control plane serves them (12.1). */
 export interface PluginSettings {
+  /** Opaque revision of the selected settings layers for conditional saves. */
+  revision?: string;
   plugin: string;
   name?: string;
   description?: string;

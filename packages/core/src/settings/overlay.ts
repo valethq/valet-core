@@ -20,6 +20,7 @@ export interface SettingsOverlay {
 
 /** A PATCH body: `config` keys set to null drop the layer's value. */
 export interface SettingsPatch {
+  expectedRevision?: string;
   scope?: "user" | "project";
   project?: string;
   config?: Record<string, unknown>;

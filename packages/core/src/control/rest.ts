@@ -71,7 +71,7 @@ async function guard(fn: () => Promise<Response>): Promise<Response> {
     if (error instanceof SettingsError)
       return errorJson(
         error.status,
-        error.status === 404 ? "not_found" : error.status === 422 ? "refused" : "bad_request",
+        { 404: "not_found", 409: "conflict", 422: "refused", 400: "bad_request" }[error.status],
         error.message,
         error.errors === undefined ? {} : { errors: error.errors },
       );
@@ -493,7 +493,10 @@ export function restRoutes(deps: RestDeps): RestRoute[] {
         return errorJson(400, "bad_request", 'scope must be "user" or "project"');
       if (b.project !== undefined && typeof b.project !== "string")
         return errorJson(400, "bad_request", "project must be a string");
+      if (b.expectedRevision !== undefined && typeof b.expectedRevision !== "string")
+        return errorJson(400, "bad_request", "expectedRevision must be a string");
       const patch: SettingsPatch = {
+        ...(typeof b.expectedRevision === "string" && { expectedRevision: b.expectedRevision }),
         ...(b.scope === undefined ? {} : { scope: b.scope as "user" | "project" }),
         ...(b.project === undefined ? {} : { project: b.project as string }),
         ...(config === undefined ? {} : { config: config as Record<string, unknown> }),

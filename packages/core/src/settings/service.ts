@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { Logger, PluginSettings, SettingSource } from "@valethq/sdk";
 import { sameConfig, type ValetConfig } from "../config";
@@ -38,7 +39,7 @@ type Block = Record<string, unknown>;
 
 export class SettingsError extends Error {
   constructor(
-    readonly status: 400 | 404 | 422,
+    readonly status: 400 | 404 | 409 | 422,
     message: string,
     /** Failures keyed by path (or `<projectId>:<path>`). */
     readonly errors?: PathErrors,
@@ -111,6 +112,21 @@ const EMPTY: ResolveResult = {
   resolved: new Map(),
   watches: new Set(),
 };
+
+// Hash the persisted layers, including inheritance and scope. Runtime secret resolution
+// and transient lifecycle state must not invalidate an operator's settings draft.
+function settingsRevision(e: Entry, enabled: boolean, project?: string): string {
+  const layers = [
+    e.rec.id,
+    project ?? null,
+    enabled,
+    e.model?.defaults,
+    e.file,
+    e.user,
+    project === undefined ? null : e.projects.get(project),
+  ];
+  return createHash("sha256").update(JSON.stringify(layers)).digest("hex");
+}
 
 export interface ReloadOutcome {
   changed: string[];
@@ -314,6 +330,7 @@ export class SettingsService {
     if (project !== undefined) Object.assign(issues, e.projectIssues.get(project));
     return {
       plugin: e.rec.id,
+      revision: settingsRevision(e, enabled, project),
       ...(m?.name === undefined ? {} : { name: m.name }),
       ...(m?.description === undefined ? {} : { description: m.description }),
       ...(m?.version === undefined ? {} : { version: m.version }),
@@ -343,6 +360,15 @@ export class SettingsService {
     const e = this.entries.get(id);
     if (e === undefined || e.rec.manifest === undefined)
       throw new SettingsError(404, `unknown plugin "${id}"`);
+    if (patch.expectedRevision !== undefined) {
+      const enabled = this.overlay.plugins[id]?.enabled ?? this.fileConfig.plugins[id]?.enabled ?? true;
+      const scope = patch.scope === "project" ? patch.project : undefined;
+      if (settingsRevision(e, enabled, scope) !== patch.expectedRevision)
+        throw new SettingsError(
+          409,
+          "Settings changed since this page was opened. Reload the current settings before saving.",
+        );
+    }
     if (patch.scope === "project") return this.updateProject(e, patch);
     const config = patch.config ?? {};
     const keys = Object.keys(config);
@@ -383,7 +409,7 @@ export class SettingsService {
           if (!res.resolved.has(ref)) res.resolved.set(ref, value);
         for (const watch of e.applied.res.watches) res.watches.add(watch);
       }
-      this.checkProjectsFor(e, model, values, keys);
+      await this.checkProjectsFor(e, model, values, keys, res);
       try {
         await e.hooks?.runChecks(res.block, e.applied.res.block);
       } catch (err) {
@@ -697,13 +723,20 @@ export class SettingsService {
   }
 
   /** A user save must keep every (healthy) project override valid for the keys it touched. */
-  private checkProjectsFor(e: Entry, model: Model, values: Block, keys: string[]): void {
+  private async checkProjectsFor(e: Entry, model: Model, values: Block, keys: string[], res: ResolveResult): Promise<void> {
     const errors: PathErrors = {};
     for (const [pid, layer] of e.projects) {
       if (e.projectIssues.has(pid)) continue;
       const parsed = parseValues(model, layer, {});
-      for (const [p, m] of Object.entries(validateValues(model, { ...values, ...parsed }, keys)))
-        errors[`${pid}:${p}`] = m;
+      const issues = validateValues(model, { ...values, ...parsed }, keys);
+      for (const [p, m] of Object.entries(issues)) errors[`${pid}:${p}`] = m;
+      if (!Object.keys(issues).length && keys.some((key) => !Object.hasOwn(parsed, key))) {
+        try {
+          await e.hooks?.runChecks({ ...res.block, ...parsed }, this.readFor(e.rec.id, pid));
+        } catch (err) {
+          errors[pid] = this.scrub(e, message(err), res);
+        }
+      }
     }
     if (Object.keys(errors).length > 0) throw new SettingsError(400, firstLine(errors), errors);
   }

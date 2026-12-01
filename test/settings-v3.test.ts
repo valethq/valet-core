@@ -63,6 +63,20 @@ const until = async (fn: () => boolean, ms = 3000) => {
 };
 
 describe("settings v3: load", () => {
+  test("a stale settings editor cannot overwrite the winning save", async () => {
+    const { kernel } = await up();
+    const revision = docOf(kernel)?.revision;
+    expect(typeof revision).toBe("string");
+    const edits = ["first", "second"].map((header) =>
+      kernel.updateSettings("fx-v3", { expectedRevision: revision, config: { header } }),
+    );
+    const [first, second] = await Promise.allSettled(edits);
+    expect(first?.status).toBe("fulfilled");
+    expect(second).toMatchObject({ status: "rejected", reason: { status: 409 } });
+    expect(docOf(kernel)?.values.header).toBe("first");
+    expect(docOf(kernel)?.revision).not.toBe(revision);
+  });
+
   test("defaults, unit strings and secret refs resolve into ctx.config; values keep refs raw", async () => {
     const { kernel } = await up();
     const cfg = v3().ctx.config;
@@ -392,6 +406,34 @@ describe("settings v3: project layer", () => {
 
     await save({ mode: null, budget: null, maxBytes: null });
     expect(existsSync(join(home, "project-data", p.id))).toBe(false);
+  });
+
+  test("project settings revisions include inherited edits and stay isolated between projects", async () => {
+    const { kernel } = await up();
+    const p = await project(kernel);
+    const draft = docOf(kernel, p.id)?.revision;
+    await expect(
+      kernel.updateSettings("fx-v3", {
+        expectedRevision: draft,
+        config: { mode: "advanced" },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await kernel.updateSettings("fx-v3", { config: { header: "inherited change" } });
+    await expect(
+      kernel.updateSettings("fx-v3", {
+        scope: "project",
+        project: p.id,
+        expectedRevision: draft,
+        config: { mode: "advanced" },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const saved = await kernel.updateSettings("fx-v3", {
+      scope: "project",
+      project: p.id,
+      expectedRevision: docOf(kernel, p.id)?.revision,
+      config: { mode: "advanced", budget: "2k" },
+    });
+    expect(saved.values.mode).toBe("advanced");
   });
 
   test("a user save that breaks a project override is refused, keyed by project", async () => {
