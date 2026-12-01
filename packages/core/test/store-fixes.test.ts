@@ -191,6 +191,45 @@ describe("message seq", () => {
 });
 
 describe("project and session updates", () => {
+  test("dev mode freezes committed event snapshots without freezing update results", async () => {
+    const devBus = createCoreBus({ logger, dev: true });
+    const devStore = await openStore({
+      valetHome: mkdtempSync(join(tmpdir(), "valet-store-updates-dev-")),
+      dbPath: ":memory:",
+      bus: devBus,
+      logger,
+    });
+    try {
+      const view = devStore.forPlugin("valet-test");
+      const project = await view.projects.create({
+        name: "helper",
+        workspaceDir: "/tmp/ws",
+        settings: { persona: "kept" },
+      });
+      if (isCancelled(project)) throw new Error("cancelled");
+      const session = await view.sessions.create({ projectId: project.id });
+      if (isCancelled(session)) throw new Error("cancelled");
+      const records: Array<object> = [];
+      const watch = devBus.forPlugin("valet-watch");
+      watch.after("project.update", ({ payload }) => {
+        expect(Object.isFrozen(payload.project.settings)).toBe(true);
+        records.push(payload.project);
+      });
+      watch.after("session.update", ({ payload }) => {
+        records.push(payload.session);
+      });
+      const updatedProject = await view.projects.update(project.id, { name: "renamed" });
+      const updatedSession = await view.sessions.update(session.id, { title: "new" });
+      if (isCancelled(updatedProject) || isCancelled(updatedSession)) throw new Error("cancelled");
+      expect(records).toEqual([updatedProject, updatedSession]);
+      expect(records.map(Object.isFrozen)).toEqual([true, true]);
+      expect(Object.isFrozen(updatedProject.settings)).toBe(false);
+      expect([updatedProject, updatedSession].map(Object.isFrozen)).toEqual([false, false]);
+    } finally {
+      devStore.close();
+    }
+  });
+
   test("concurrent project updates keep each patched field", async () => {
     bus.forPlugin("valet-agent").before("project.update", async () => {});
     const seen: ValetEvents["project.update"][] = [];

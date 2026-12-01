@@ -270,7 +270,7 @@ class CoreBusImpl implements CoreBus {
       value = commit(payload);
       if (committedPayload) {
         payload = committedPayload(value, payload);
-        if (dev) deepFreeze(payload);
+        if (dev) payload = deepFreeze(structuredClone(payload));
       }
     }
 
