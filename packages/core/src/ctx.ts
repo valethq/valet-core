@@ -25,6 +25,7 @@ export interface ConfigSource {
 }
 
 export interface CtxDeps {
+  inventory: PluginContext["inventory"];
   valetHome: string;
   bus: CoreBus;
   store: OpenedStore;
@@ -66,6 +67,7 @@ export function buildPluginContext(
 
   const ctx: PluginContext = {
     plugin: { id: plugin.id, version: plugin.version, dir: plugin.dir, manifest: plugin.manifest },
+    inventory: deps.inventory,
     get config() {
       return config.read();
     },

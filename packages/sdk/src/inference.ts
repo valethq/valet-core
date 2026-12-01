@@ -95,6 +95,8 @@ export type InferenceChunk =
 // ---- kind: "agent" ----
 export interface AgentProvider extends ProviderBase {
   readonly kind: "agent";
+  /** Ambient skill directories the provider loads with its applied harness settings. */
+  nativeSkillSources?(): { user: boolean; workspace: boolean };
   /** Opens a new remote session, or reopens one when `resumeId` (from Session.providerState) is given. */
   open(opts: AgentOpenOptions): Promise<AgentSession>;
 }

@@ -1,5 +1,5 @@
 import type { AgentRuntime } from "./agent";
-import type { ContextManager } from "./context";
+import type { ContextManager, SkillCatalogProvider } from "./context";
 import type { Caller } from "./events";
 import type { IdentityProvider } from "./identity";
 import type { InferenceProvider } from "./inference";
@@ -17,6 +17,7 @@ export interface ValetScopes {
   platform: MessagePlatform;
   identity: IdentityProvider;
   context: ContextManager; // defined and provided by valet-contextmanager
+  "skill-catalog": SkillCatalogProvider; // skill-catalog@1, defined by the context manager
   settings: SettingsContribution; // settings@2, defined by valet-ui
   policy: PolicyProvider; // cardinality one, provided by valet-policy
   transport: Transport;

@@ -15,6 +15,16 @@ export function definePlugin<Config = unknown>(plugin: ValetPlugin<Config>): Val
   return plugin;
 }
 
+export interface InstalledPlugin {
+  readonly id: string;
+  readonly dir: string;
+  readonly state: "pending" | "active" | "failed" | "disabled";
+  readonly version?: string;
+  readonly description?: string;
+  readonly provides: readonly string[];
+  readonly eventNamespace: string;
+}
+
 export interface PluginContext<Config = unknown> {
   readonly plugin: {
     readonly id: string;
@@ -24,6 +34,8 @@ export interface PluginContext<Config = unknown> {
   };
   /** The applied user block (12.1 layers 1-3), refs resolved; `cmd:` values come from the cache. */
   readonly config: Config;
+  /** Snapshot of resolved plugins and the running core release. Read after core.ready for final states. */
+  readonly inventory: { readonly coreVersion: string; list(): readonly InstalledPlugin[] };
   /** A project's view: its project layer over the applied user block. `ctx.config` for an unknown project or one without overrides. */
   configFor(projectId: string): Config;
   /**

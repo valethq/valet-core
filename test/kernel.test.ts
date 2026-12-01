@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BootOptions, type ValetKernel, boot } from "@valethq/core";
-import type { CancelledResult } from "@valethq/sdk";
+import type { CancelledResult, PluginContext } from "@valethq/sdk";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "plugins");
 
@@ -16,6 +16,7 @@ interface Globals {
   __valet_stamp?: [string, string][];
   __valet_scope_caller?: string;
   __valet_whoami?: string;
+  __valet_inventory?: PluginContext["inventory"];
 }
 const globals = (): Globals => globalThis as unknown as Globals;
 
@@ -98,6 +99,21 @@ describe("kernel boot", () => {
     ]);
     expect(plugins.every((p) => p.state === "active")).toBe(true);
     expect(plugins.map((p) => p.order)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  test("active plugins can read independent inventory snapshots of the resolved loader", async () => {
+    resetGlobals();
+    await track(bootScenario("order", { config: { plugins: { "valet-aaa": { enabled: false } } } }));
+    const inventory = globals().__valet_inventory;
+    expect(inventory?.coreVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    const items = inventory?.list() ?? [];
+    expect(items.find(({ id }) => id === "valet-base")).toMatchObject({
+      state: "active",
+      version: "0.1.0",
+      eventNamespace: "base",
+    });
+    expect(items.find(({ id }) => id === "valet-aaa")?.state).toBe("disabled");
+    expect(inventory?.list()[0]).not.toBe(items[0]);
   });
 
   test("cycle detection marks every member failed with the cycle in the error", async () => {

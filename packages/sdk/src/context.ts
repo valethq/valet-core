@@ -14,6 +14,34 @@ export interface BuiltContext {
   files: PersonaFile[];
 }
 
+export interface SkillCatalogQuery {
+  sessionId: string;
+  projectId: string;
+  role: Role;
+}
+
+export interface CatalogSkill {
+  /** Absolute directory containing SKILL.md and its bundled files. */
+  dir: string;
+  /** Public skill name, including any alias used for name collisions. */
+  name: string;
+  description?: string;
+  minRole?: Role;
+  revision: string;
+  /** Harness providers that already discover this skill natively for this query. */
+  nativeProviders?: readonly string[];
+}
+
+export interface SkillCatalogProvider {
+  list(query: SkillCatalogQuery): Promise<readonly CatalogSkill[]>;
+}
+
+export interface SkillSummary {
+  name: string;
+  description: string;
+  revision: string;
+}
+
 /** The `context@1` scope: persona files, prompt building and compaction state for a session. */
 export interface ContextManager {
   /** model-kind: full prompt within budget (persona files, compaction summary, recent history). */
@@ -24,6 +52,15 @@ export interface ContextManager {
     role: Role;
     model?: { id: string; contextWindow?: number };
   }): Promise<string>;
+  /** Catalog snapshot and optional initial preamble for a harness turn. */
+  agentContext?(req: {
+    sessionId: string;
+    runId: string;
+    providerId: string;
+    role: Role;
+    initial: boolean;
+    model?: { id: string; contextWindow?: number };
+  }): Promise<{ preamble?: string; skills: SkillSummary[] }>;
   shouldCompact(req: {
     sessionId: string;
     model: ModelInfo;

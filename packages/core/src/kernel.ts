@@ -15,6 +15,7 @@ import { CORE_SCOPE_DEFS, type CoreScopes, createScopeRegistry } from "./scopes"
 import { loadOverlay, type SettingsOverlay, type SettingsPatch, withEnabled } from "./settings/overlay";
 import { SettingsError, SettingsService } from "./settings/service";
 import { type OpenedStore, openStore } from "./store";
+import { VALET_VERSION } from "./version";
 
 export type { PluginSettings };
 export { SettingsError };
@@ -210,9 +211,31 @@ export async function boot(opts: BootOptions = {}): Promise<ValetKernel> {
       dispatch: (req) => (plane ? plane.dispatch(req) : Promise.resolve(early())),
       connect: (req) => (plane ? plane.connect(req) : Promise.reject(new ControlRefusedError(early()))),
     };
-    const ctxDeps: CtxDeps = { valetHome, bus, store, scopes, http, ws, log, acl: acl.host, control };
-
     const records = discoverPlugins(config, coreLog);
+    const inventory: CtxDeps["inventory"] = Object.freeze({
+      coreVersion: VALET_VERSION,
+      list: () =>
+        records.map(({ id, dir, state, manifest }) => ({
+          id,
+          dir,
+          state,
+          ...(manifest ? { version: manifest.version, description: manifest.description } : {}),
+          provides: [...(manifest?.provides ?? [])],
+          eventNamespace: manifest?.events?.namespace ?? id.replace(/^valet-/, ""),
+        })),
+    });
+    const ctxDeps: CtxDeps = {
+      valetHome,
+      bus,
+      store,
+      scopes,
+      http,
+      ws,
+      log,
+      acl: acl.host,
+      control,
+      inventory,
+    };
     const byId = new Map(records.map((r) => [r.id, r]));
     const loadOrder = resolvePlugins(records, config, coreLog, (rec) => service.prepare(rec));
     for (const rec of records) if (rec.state === "disabled") service.prepare(rec);
