@@ -65,13 +65,15 @@ export interface CoreBus {
   /**
    * Action event (7.3): `before` hooks run, then `commit(finalPayload)` performs the
    * write inside its transaction, then `after` hooks. Skipped when cancelled; a
-   * throw from `commit` rejects the emit and skips the after phase.
+   * throw from `commit` rejects the emit and skips the after phase. When a write
+   * resolves provisional fields, `committedPayload` supplies the after-hook snapshot.
    */
   emitActionAs<N extends EvName, T>(
     caller: Caller,
     name: N,
     payload: ValetEvents[N],
     commit: (payload: ValetEvents[N]) => T,
+    committedPayload?: (value: T, payload: ValetEvents[N]) => ValetEvents[N],
   ): Promise<ActionResult<ValetEvents[N], T>>;
   signalAs<N extends SigName>(caller: Caller, name: N, payload: ValetSignals[N]): void;
   /** The PluginEventBus for one plugin, bound to its id and its event namespace (default: id minus "valet-"). */

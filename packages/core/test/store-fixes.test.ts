@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CancelledResult, Part, PartData, Store } from "@valethq/sdk";
+import type { CancelledResult, Part, PartData, Store, ValetEvents } from "@valethq/sdk";
 import { createCoreBus, type CoreBus, openStore, type OpenedStore } from "../src/index";
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -124,15 +124,17 @@ describe("message seq", () => {
     ]);
   });
 
-  test("concurrent creates on a dev-mode bus do not throw", async () => {
+  test("concurrent creates publish the frozen committed message on a dev-mode bus", async () => {
     const devBus = createCoreBus({ logger, dev: true });
     const valetHome = mkdtempSync(join(tmpdir(), "valet-store-fixes-dev-"));
     const devStore = await openStore({ valetHome, dbPath: ":memory:", bus: devBus, logger });
     const devView = devStore.forPlugin("valet-test");
     devBus.forPlugin("valet-agent").before("message.create", async () => {});
     const seen: number[] = [];
+    const frozen: boolean[] = [];
     devBus.forPlugin("valet-watch").after("message.create", (e) => {
       seen.push(e.payload.message.seq);
+      frozen.push(Object.isFrozen(e.payload) && Object.isFrozen(e.payload.message));
     });
     const project = await devView.projects.create({ name: "helper", workspaceDir: "/tmp/ws" });
     if (isCancelled(project)) throw new Error("cancelled");
@@ -145,15 +147,62 @@ describe("message seq", () => {
     if (isCancelled(first) || isCancelled(second)) throw new Error("cancelled");
     expect([first.message.seq, second.message.seq]).toEqual([1, 2]);
     expect(devView.messages.list(session.id).map((row) => row.message.seq)).toEqual([1, 2]);
-    // spec-gap: the frozen payload still carries the provisional seq.
-    expect(seen).toEqual([1, 1]);
+    expect(seen).toEqual([1, 2]);
+    expect(frozen).toEqual([true, true]);
     devStore.close();
   });
 });
 
 describe("project and session updates", () => {
+  test("dev mode freezes committed event snapshots without freezing update results", async () => {
+    const devBus = createCoreBus({ logger, dev: true });
+    const devStore = await openStore({
+      valetHome: mkdtempSync(join(tmpdir(), "valet-store-updates-dev-")),
+      dbPath: ":memory:",
+      bus: devBus,
+      logger,
+    });
+    try {
+      const view = devStore.forPlugin("valet-test");
+      const project = await view.projects.create({
+        name: "helper",
+        workspaceDir: "/tmp/ws",
+        settings: { persona: "kept" },
+      });
+      if (isCancelled(project)) throw new Error("cancelled");
+      const session = await view.sessions.create({ projectId: project.id });
+      if (isCancelled(session)) throw new Error("cancelled");
+      const records: Array<object> = [];
+      const watch = devBus.forPlugin("valet-watch");
+      watch.after("project.update", ({ payload }) => {
+        expect(Object.isFrozen(payload.project.settings)).toBe(true);
+        records.push(payload.project);
+      });
+      watch.after("session.update", ({ payload }) => {
+        records.push(payload.session);
+      });
+      const updatedProject = await view.projects.update(project.id, {
+        name: "renamed",
+        settings: { toJSON: () => ({ persona: "from plugin" }) },
+      });
+      const updatedSession = await view.sessions.update(session.id, { title: "new" });
+      if (isCancelled(updatedProject) || isCancelled(updatedSession)) throw new Error("cancelled");
+      expect(records).toEqual([updatedProject, updatedSession]);
+      expect(records.map(Object.isFrozen)).toEqual([true, true]);
+      expect([updatedProject, updatedSession].map(Object.isFrozen)).toEqual([false, false]);
+      expect(Object.isFrozen(updatedSession.settings)).toBe(false);
+      expect(view.projects.get(project.id)?.settings).toEqual({ persona: "from plugin" });
+    } finally {
+      devStore.close();
+    }
+  });
+
   test("concurrent project updates keep each patched field", async () => {
     bus.forPlugin("valet-agent").before("project.update", async () => {});
+    const seen: ValetEvents["project.update"][] = [];
+    bus.forPlugin("valet-watch").after("project.update", (e) => {
+      seen.push(e.payload);
+    });
     const project = await makeProject();
     const [named, tuned] = await Promise.all([
       view.projects.update(project.id, { name: "renamed" }),
@@ -164,10 +213,15 @@ describe("project and session updates", () => {
     expect(got?.name).toBe("renamed");
     expect(got?.workspaceDir).toBe("/tmp/elsewhere");
     expect(got?.settings).toEqual({ persona: "x" });
+    expect(seen).toEqual([{ project: named }, { project: tuned }]);
   });
 
   test("concurrent session updates keep each patched field", async () => {
     bus.forPlugin("valet-agent").before("session.update", async () => {});
+    const seen: ValetEvents["session.update"][] = [];
+    bus.forPlugin("valet-watch").after("session.update", (e) => {
+      seen.push(e.payload);
+    });
     const project = await makeProject();
     const session = await makeSession(project.id);
     const [titled, colored] = await Promise.all([
@@ -179,6 +233,10 @@ describe("project and session updates", () => {
     expect(got?.title).toBe("A");
     expect(got?.color).toBe("red");
     expect(got?.status).toBe("running");
+    expect(seen).toEqual([
+      { session: titled, patch: { title: "A" } },
+      { session: colored, patch: { color: "red", status: "running" } },
+    ]);
   });
 
   test("session update reapplies a before-hook edit onto the fresh row", async () => {
