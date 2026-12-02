@@ -119,6 +119,7 @@ export type PartData =
       response: AgentInteractionResponse;
       resolvedByPrincipalId?: string;
     }
+  | { type: "interaction-expired"; interactionId: string }
   // kind: a registered part type id (9.4). title is the collapsed header, text what the model sees.
   | { type: "custom"; kind: string; title: string; text: string; data: unknown };
 

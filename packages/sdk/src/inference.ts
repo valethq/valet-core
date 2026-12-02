@@ -170,7 +170,11 @@ export type AgentEvent =
   | {
       type: "interaction";
       request: AgentInteractionRequest & { id?: string };
+      /** Reject a response that is valid generically but cannot be used by this provider. */
+      validateResponse?(response: AgentInteractionResponse): boolean;
       respond(response: AgentInteractionResponse): void | Promise<void>;
+      /** Releases a request the runtime can no longer answer. */
+      cancel?(): void;
     }
   // spec-gap: async questions can outlast the run that asked them.
   | {
