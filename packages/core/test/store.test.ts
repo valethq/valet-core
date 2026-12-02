@@ -633,6 +633,29 @@ describe("agent@1 store primitives", () => {
     expect(entries[0]?.message.meta.copiedFrom).toBeString();
   });
 
+  test("messages.copy closes a copied in-progress compaction", async () => {
+    const project = await makeProject();
+    const source = await makeSession(project.id);
+    const target = await makeSession(project.id);
+    const entry = await view.messages.create({ sessionId: source.id, role: "system", parts: [] });
+    if (isCancelled(entry)) throw new Error("message.create cancelled");
+    const writer = view.messages.openPart(entry.message.id, {
+      type: "compaction",
+      status: "in_progress",
+      by: "valet",
+      coversThroughSeq: 0,
+    });
+    try {
+      await view.messages.copy({ fromSessionId: source.id, toSessionId: target.id, throughSeq: 1 });
+      expect(view.messages.list(target.id)[0]?.parts[0]).toMatchObject({
+        status: "interrupted",
+        data: { type: "compaction", status: "cancelled" },
+      });
+    } finally {
+      writer.close("interrupted");
+    }
+  });
+
   test("sessions.move preserves every id in the tree", async () => {
     const from = await makeProject();
     const to = await makeProject();

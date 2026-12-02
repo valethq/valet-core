@@ -355,6 +355,35 @@ describe("ws hub fixes", () => {
     ws.close();
   });
 
+  test("session moves send removals to the source and current sessions to the destination", async () => {
+    const env = await up();
+    const from = await createProject(env.base);
+    const to = await createProject(env.base);
+    const session = await createSession(env.base, from.id);
+    const fromTopic = `sessions:${from.id}`;
+    const toTopic = `sessions:${to.id}`;
+    const ws = await wsConnect(env.base);
+    const c = collect(ws);
+    try {
+      send(ws, { type: "sub", topics: [fromTopic, toTopic] });
+      await barrier(ws, c);
+      const frames = await eventsAfter(ws, c, async () => {
+        await env.kernel.store.forCaller({ plugin: "core" }).sessions.move(session.id, to.id);
+      });
+      const events = frames.filter(
+        (frame): frame is Extract<ServerFrame, { type: "event" }> => frame.type === "event",
+      );
+      expect(
+        events.find((frame) => frame.topic === fromTopic && frame.name === "session.move")?.data,
+      ).toEqual({ removedSessionIds: [session.id] });
+      const destination = events.find((frame) => frame.topic === toTopic && frame.name === "session.move");
+      expect(Object.keys(destination?.data ?? {})).toEqual(["sessions"]);
+      expect(destination?.data).toMatchObject({ sessions: [{ id: session.id, projectId: to.id }] });
+    } finally {
+      ws.close();
+    }
+  });
+
   test("cancelled session and message actions are not published", async () => {
     const env = await up();
     const project = await createProject(env.base);
