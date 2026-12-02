@@ -214,16 +214,15 @@ export class StoreView implements Store {
 
   #sessionTree(root: Session): Session[] {
     return this.#deps.db
-      .query<Record<string, unknown>, [string, string]>(`
+      .query<Record<string, unknown>, string>(`
         WITH RECURSIVE tree(id) AS (
           SELECT ?
           UNION
           SELECT sessions.id FROM sessions JOIN tree ON sessions.parent_session_id = tree.id
-          WHERE sessions.project_id = ?
         )
         SELECT sessions.*, ${lastResponseAt("sessions.id")} FROM sessions JOIN tree USING (id)
       `)
-      .all(root.id, root.projectId)
+      .all(root.id)
       .map(rowToSession);
   }
 
@@ -495,34 +494,36 @@ export class StoreView implements Store {
       const root = this.#getSession(id);
       if (!root) throw new Error(`unknown session "${id}"`);
       if (!this.projects.get(projectId)) throw new Error(`unknown project "${projectId}"`);
-      return this.#action(
-        this.#caller,
-        "session.move",
-        { session: root, projectId, sessions: this.#sessionTree(root) },
-        (final) =>
-          this.#deps.db.transaction(() => {
-            if (!this.projects.get(final.projectId)) throw new Error(`unknown project "${final.projectId}"`);
-            const source = this.#getSession(final.session.id);
-            if (!source) throw new Error(`unknown session "${final.session.id}"`);
-            const ids = this.#sessionTree(source).map(({ id }) => id);
-            const now = Date.now();
-            const parent = source.parentSessionId ? this.#getSession(source.parentSessionId) : undefined;
-            if (parent && parent.projectId !== final.projectId && !ids.includes(parent.id)) {
-              this.#deps.db.query("UPDATE sessions SET parent_session_id = NULL WHERE id = ?").run(source.id);
-            }
-            const moved: Session[] = [];
-            for (const sessionId of ids) {
-              this.#deps.db
-                .query("UPDATE sessions SET project_id = ?, updated_at = ? WHERE id = ?")
-                .run(final.projectId, now, sessionId);
-              const row = this.#getSession(sessionId);
-              if (row) moved.push(row);
-            }
-            const movedRoot = moved.find((session) => session.id === final.session.id);
-            if (movedRoot === undefined) throw new Error(`unknown session "${final.session.id}"`);
-            if (!Object.isFrozen(final)) final.sessions = moved;
-            return movedRoot;
-          })(),
+      const sessions = this.#sessionTree(root);
+      if (sessions.some((session) => session.projectId !== root.projectId))
+        throw new Error("the session tree spans projects");
+      return this.#action(this.#caller, "session.move", { session: root, projectId, sessions }, (final) =>
+        this.#deps.db.transaction(() => {
+          if (!this.projects.get(final.projectId)) throw new Error(`unknown project "${final.projectId}"`);
+          const source = this.#getSession(final.session.id);
+          if (!source) throw new Error(`unknown session "${final.session.id}"`);
+          const tree = this.#sessionTree(source);
+          if (tree.some((session) => session.projectId !== source.projectId))
+            throw new Error("the session tree spans projects");
+          const ids = tree.map(({ id }) => id);
+          const now = Date.now();
+          const parent = source.parentSessionId ? this.#getSession(source.parentSessionId) : undefined;
+          if (parent && parent.projectId !== final.projectId && !ids.includes(parent.id)) {
+            this.#deps.db.query("UPDATE sessions SET parent_session_id = NULL WHERE id = ?").run(source.id);
+          }
+          const moved: Session[] = [];
+          for (const sessionId of ids) {
+            this.#deps.db
+              .query("UPDATE sessions SET project_id = ?, updated_at = ? WHERE id = ?")
+              .run(final.projectId, now, sessionId);
+            const row = this.#getSession(sessionId);
+            if (row) moved.push(row);
+          }
+          const movedRoot = moved.find((session) => session.id === final.session.id);
+          if (movedRoot === undefined) throw new Error(`unknown session "${final.session.id}"`);
+          if (!Object.isFrozen(final)) final.sessions = moved;
+          return movedRoot;
+        })(),
       );
     },
 

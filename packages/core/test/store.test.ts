@@ -656,6 +656,20 @@ describe("agent@1 store primitives", () => {
     }
   });
 
+  test("sessions.move refuses mixed-project trees as a unit", async () => {
+    const from = await makeProject();
+    const other = await makeProject();
+    const destination = await makeProject();
+    const root = await makeSession(from.id);
+    const child = await view.sessions.create({ projectId: other.id, parentSessionId: root.id });
+    if (isCancelled(child)) throw new Error("child create cancelled");
+    await expect(view.sessions.move(root.id, destination.id)).rejects.toThrow(
+      "the session tree spans projects",
+    );
+    expect(view.sessions.get(root.id)?.projectId).toBe(from.id);
+    expect(view.sessions.get(child.id)?.projectId).toBe(other.id);
+  });
+
   test("sessions.move preserves every id in the tree", async () => {
     const from = await makeProject();
     const to = await makeProject();
