@@ -372,6 +372,13 @@ export function createControlPlane(
   coreEvents.after("session.delete", (e) => {
     if (!e.cancelled) hub.publish(`sessions:${e.payload.session.projectId}`, "session.delete", e.payload);
   });
+  coreEvents.after("session.move", (e) => {
+    if (e.cancelled) return;
+    const projects = new Set(e.payload.sessions.map((s) => s.projectId));
+    projects.add(e.payload.session.projectId);
+    projects.add(e.payload.projectId);
+    for (const projectId of projects) hub.publish(`sessions:${projectId}`, "session.move", e.payload);
+  });
   coreEvents.after("message.create", (e) => {
     if (!e.cancelled) hub.publish(`session:${e.payload.message.sessionId}`, "message.create", e.payload);
   });

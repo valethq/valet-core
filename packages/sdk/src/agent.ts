@@ -1,59 +1,107 @@
-// spec-gap: agent@1 is not yet in docs/ARCHITECTURE.md.
+// spec-gap: agent@1 is specified in specs/agent-scope.md but not yet in docs/ARCHITECTURE.md.
+
 import type { Caller } from "./events";
-import type { InferenceProvider, ModelInfo, ModelRef } from "./inference";
-import type { Session } from "./store";
+import type { ModelInfo, ModelRef } from "./inference";
+import type { AgentInteraction, AgentInteractionResponse } from "./interaction";
+import type { MessageDelivery, Session } from "./store";
 
-export type MessageDelivery = "queue" | "interrupt";
+/** The authenticated actor a consuming plugin delegates to the agent runtime, without the consumer's plugin id. */
+export type AgentSubject = Omit<Caller, "plugin"> & {
+  readonly actor: NonNullable<Caller["actor"]>;
+};
 
-/** The authenticated request subject a trusted plugin delegates to the provider; the provider combines it with the factory-stamped calling plugin id. */
-export type AgentSubject = Omit<Caller, "plugin">;
+export interface AgentCall {
+  /** The authenticated subject behind the call. Required because scope calls do not carry one. */
+  subject: AgentSubject;
+}
 
-export type AgentOperationErrorCode = "not_found" | "busy" | "unsupported" | "bad_request";
+export type AgentOperationErrorCode =
+  | "not_found"
+  | "busy"
+  | "unsupported"
+  | "bad_request"
+  | "conflict"
+  | "failed";
 
-/** An operational failure of an agent runtime method. Access-control failures use ServiceDeniedError. */
+/** An expected operational failure across the agent scope boundary. */
 export class AgentOperationError extends Error {
-  readonly code: AgentOperationErrorCode;
-  constructor(code: AgentOperationErrorCode, message: string) {
+  constructor(
+    readonly code: AgentOperationErrorCode,
+    message: string,
+  ) {
     super(message);
     this.name = "AgentOperationError";
-    this.code = code;
   }
 }
 
-export interface CatalogModel extends ModelInfo {
-  /** Whether the model appears in pickers. */
-  show: boolean;
-  /** Added by hand in config rather than listed by the provider. */
-  custom: boolean;
-  /** Provider's unlisted base metadata before overrides; absent for custom models. */
-  base?: ModelInfo;
+export interface AgentPendingInput {
+  /** Timeline input id. During the message-to-node migration this is a message id. */
+  inputId: string;
+  delivery: MessageDelivery;
 }
 
-export interface CatalogProvider {
-  provider: string;
-  kind: InferenceProvider["kind"];
-  label: string;
-  icon?: string;
-  error?: string;
-  models: CatalogModel[];
-}
-
-export interface SessionRunState {
+export interface AgentSessionState {
   activeRunId?: string;
-  queued: number;
+  compacting: boolean;
+  pendingInputs: AgentPendingInput[];
+  pendingInteractions: AgentInteraction[];
+  /** The ref the runtime will try first for the next run: session selection, then defaults. Not a promise that it resolves; custom models may be unverifiable until attempted. */
   model: ModelRef;
   usage?: Record<string, number>;
 }
 
+export interface AgentCancelResult {
+  cancelledRunId?: string;
+  droppedInputIds: string[];
+  expiredInteractionIds: string[];
+}
+
+/** One inference provider's contribution to the merged catalog, with runtime overrides (hidden, renamed, custom entries) already applied. */
+export interface AgentProviderModels {
+  provider: string;
+  label: string;
+  icon?: string;
+  models: ModelInfo[];
+  error?: string;
+}
+
+export interface AgentForkOptions extends AgentCall {
+  /** Inclusive cutoff in the source timeline. During the message-to-node migration this is a message id. */
+  at?: string;
+  /** Defaults to the source session's project. */
+  projectId?: string;
+  title?: string;
+}
+
+export interface AgentCompactOptions extends AgentCall {
+  /** Extra user instructions for this compaction. */
+  instructions?: string;
+}
+
 export interface AgentRuntime {
-  /** Merged model catalog across all active inference@1 providers. */
-  models(): Promise<CatalogProvider[]>;
-  /** Current run queue, resolved model, and last usage for a session. Undefined if the session does not exist. */
-  state(sessionId: string): SessionRunState | undefined;
-  /** Copy a session's history (up to messageId, or latest) into a new session. */
-  fork(sessionId: string, opts?: { messageId?: string; subject?: AgentSubject }): Promise<Session>;
-  /** Move a session to another project. Refuses while a run is active or queued. */
-  move(sessionId: string, projectId: string, opts?: { subject?: AgentSubject }): Promise<Session>;
-  /** Compact a session's context using the runtime's configured provider and model resolution. */
-  compact(sessionId: string, opts?: { instructions?: string; subject?: AgentSubject }): Promise<void>;
+  /** Runtime state core cannot know by itself: queue, compaction, active interaction and resolved model state. */
+  state(sessionId: string, opts: AgentCall): Promise<AgentSessionState | undefined>;
+
+  /** Stop this session's agent work: active run, pending input, and pending interactions. */
+  cancel(sessionId: string, opts: AgentCall): Promise<AgentCancelResult>;
+
+  /** Copy history through a cutoff into a new, inert session. */
+  fork(sessionId: string, opts: AgentForkOptions): Promise<Session>;
+
+  /** Change the session's project association while preserving the session id. */
+  move(sessionId: string, projectId: string, opts: AgentCall): Promise<Session>;
+
+  /** Compact with the session's resolved model and provider. Settles only after completion or failure. */
+  compact(sessionId: string, opts: AgentCompactOptions): Promise<void>;
+
+  /** The runtime's effective model catalog: every inference provider's raw list after runtime overrides. */
+  models(opts: AgentCall): Promise<AgentProviderModels[]>;
+
+  /** Resolve a pending permission, question or input request. */
+  respond(
+    sessionId: string,
+    interactionId: string,
+    response: AgentInteractionResponse,
+    opts: AgentCall,
+  ): Promise<void>;
 }

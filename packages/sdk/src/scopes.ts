@@ -12,6 +12,7 @@ import type { ToolProvider } from "./tools";
 import type { Transport } from "./transport";
 
 export interface ValetScopes {
+  agent: AgentRuntime;
   inference: InferenceProvider;
   tools: ToolProvider;
   platform: MessagePlatform;
@@ -21,7 +22,6 @@ export interface ValetScopes {
   policy: PolicyProvider; // cardinality one, provided by valet-policy
   transport: Transport;
   schedule: Schedule; // schedule@1, cardinality one, provided by valet-scheduler
-  agent: AgentRuntime; // agent@1, cardinality one
 }
 export type ScopeName = Extract<keyof ValetScopes, string>;
 

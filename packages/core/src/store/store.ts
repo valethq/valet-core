@@ -38,12 +38,6 @@ type EvName = Extract<keyof ValetEvents, string>;
 const TERMINAL_RUN: ReadonlySet<string> = new Set(["complete", "cancelled", "error", "interrupted"]);
 const PART_CHECKPOINT_MS = 500;
 
-function checkDelivery(value: unknown): asserts value is MessageDelivery | undefined {
-  if (value !== undefined && value !== "queue" && value !== "interrupt") {
-    throw new Error('delivery must be "queue" or "interrupt"');
-  }
-}
-
 /** Use the provisional seq when it is still free; otherwise take the next one inside the write. */
 function claimSeq(db: Database, sessionId: string, reserved: number): number {
   const taken = db
@@ -102,6 +96,30 @@ function cancelledResult(cancelReason: string | undefined, denied: Denial | unde
     ...(cancelReason === undefined ? {} : { cancelReason }),
     ...(denied === undefined ? {} : { denied }),
   };
+}
+
+const DELIVERIES: readonly string[] = ["queue", "interrupt"];
+
+function deliveryMeta(
+  input: MessageDelivery | undefined,
+  meta: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...meta };
+  const legacy = out.delivery;
+  if (input !== undefined && !DELIVERIES.includes(input))
+    throw new Error(`unknown message delivery "${String(input)}"`);
+  if (legacy !== undefined && !DELIVERIES.includes(legacy as string))
+    throw new Error(`unknown message delivery "${String(legacy)}"`);
+  if (input !== undefined && legacy !== undefined && legacy !== input)
+    throw new Error("conflicting message delivery values");
+  if (input !== undefined) out.delivery = input;
+  return out;
+}
+
+function assertDeliveryMeta(meta: Record<string, unknown>): void {
+  const delivery = meta.delivery;
+  if (delivery !== undefined && !DELIVERIES.includes(delivery as string))
+    throw new Error(`unknown message delivery "${String(delivery)}"`);
 }
 
 /** The Store view one caller sees; mutating actions emit the matching 7.3 core event. */
@@ -457,6 +475,58 @@ export class StoreView implements Store {
       );
     },
 
+    // spec-gap: identity-preserving tree reassignment used by agent@1 move.
+    move: async (id: string, projectId: string): Promise<Session | CancelledResult> => {
+      const root = this.#getSession(id);
+      if (!root) throw new Error(`unknown session "${id}"`);
+      if (!this.projects.get(projectId)) throw new Error(`unknown project "${projectId}"`);
+      return this.#action(
+        this.#caller,
+        "session.move",
+        { session: root, projectId, sessions: [root] },
+        (final) =>
+          this.#deps.db.transaction(() => {
+            if (!this.projects.get(final.projectId)) throw new Error(`unknown project "${final.projectId}"`);
+            const all = this.#deps.db.query("SELECT id, parent_session_id FROM sessions").all() as {
+              id: string;
+              parent_session_id: string | null;
+            }[];
+            const children = new Map<string, string[]>();
+            for (const row of all) {
+              if (row.parent_session_id === null) continue;
+              const list = children.get(row.parent_session_id) ?? [];
+              list.push(row.id);
+              children.set(row.parent_session_id, list);
+            }
+            const ids: string[] = [];
+            const walk = (sessionId: string): void => {
+              ids.push(sessionId);
+              for (const child of children.get(sessionId) ?? []) walk(child);
+            };
+            walk(final.session.id);
+            const now = Date.now();
+            const source = this.#getSession(final.session.id);
+            if (!source) throw new Error(`unknown session "${final.session.id}"`);
+            const parent = source.parentSessionId ? this.#getSession(source.parentSessionId) : undefined;
+            if (parent && parent.projectId !== final.projectId && !ids.includes(parent.id)) {
+              this.#deps.db.query("UPDATE sessions SET parent_session_id = NULL WHERE id = ?").run(source.id);
+            }
+            const moved: Session[] = [];
+            for (const sessionId of ids) {
+              this.#deps.db
+                .query("UPDATE sessions SET project_id = ?, updated_at = ? WHERE id = ?")
+                .run(final.projectId, now, sessionId);
+              const row = this.#getSession(sessionId);
+              if (row) moved.push(row);
+            }
+            const movedRoot = moved.find((session) => session.id === final.session.id);
+            if (movedRoot === undefined) throw new Error(`unknown session "${final.session.id}"`);
+            if (!Object.isFrozen(final)) final.sessions = moved;
+            return movedRoot;
+          })(),
+      );
+    },
+
     // Explicitly no event: private bookkeeping for one provider (8.4).
     setProviderState: (id: string, provider: string, state: unknown): void => {
       const session = this.#getSession(id);
@@ -521,16 +591,12 @@ export class StoreView implements Store {
       runId?: string;
       origin?: Message["origin"];
       status?: Message["status"];
-      delivery?: MessageDelivery;
       meta?: Record<string, unknown>;
+      delivery?: MessageDelivery;
       parts: PartData[];
     }): Promise<{ message: Message; parts: Part[] } | CancelledResult> => {
       for (const data of m.parts) this.#deps.partTypes.check(data, this.#caller.plugin);
       if (m.runId !== undefined) this.#assertRun(m.sessionId, m.runId);
-      checkDelivery(m.delivery);
-      checkDelivery(m.meta?.delivery);
-      const meta = { ...(m.meta ?? {}) };
-      if (m.delivery !== undefined) meta.delivery = m.delivery;
       const now = Date.now();
       const seqRow = this.#deps.db
         .query<{ seq: number }, string>(
@@ -546,7 +612,7 @@ export class StoreView implements Store {
         runId: m.runId ?? null,
         status: m.status ?? "complete",
         origin: m.origin ?? null,
-        meta,
+        meta: deliveryMeta(m.delivery, m.meta ?? {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -564,8 +630,8 @@ export class StoreView implements Store {
       return this.#action(caller, "message.create", { message, parts }, (payload) =>
         this.#deps.db.transaction(() => {
           const drafted = payload.message;
+          assertDeliveryMeta(drafted.meta);
           if (drafted.runId !== null) this.#assertRun(drafted.sessionId, drafted.runId);
-          checkDelivery(drafted.meta.delivery);
           const seqNow = claimSeq(this.#deps.db, drafted.sessionId, drafted.seq);
           const msg = seqNow === drafted.seq ? drafted : { ...drafted, seq: seqNow };
           // spec-gap: dev mode freezes the action payload, so after hooks keep the pre-commit seq if it had to change.
@@ -594,6 +660,82 @@ export class StoreView implements Store {
             .run(msg.createdAt, msg.sessionId);
           return { message: msg, parts: payload.parts };
         })(),
+      );
+    },
+
+    // spec-gap: copy primitive for agent@1 fork; deliberately emits no message.create events.
+    copy: async (q: {
+      fromSessionId: string;
+      toSessionId: string;
+      throughSeq: number;
+    }): Promise<{ copied: number } | CancelledResult> => {
+      if (!this.#getSession(q.fromSessionId)) throw new Error(`unknown session "${q.fromSessionId}"`);
+      if (!this.#getSession(q.toSessionId)) throw new Error(`unknown session "${q.toSessionId}"`);
+      return this.#action(
+        this.#caller,
+        "message.copy",
+        { fromSessionId: q.fromSessionId, toSessionId: q.toSessionId, throughSeq: q.throughSeq, copied: 0 },
+        (final) =>
+          this.#deps.db.transaction(() => {
+            const rows = this.#deps.db
+              .query("SELECT * FROM messages WHERE session_id = ? AND seq <= ? ORDER BY seq")
+              .all(final.fromSessionId, final.throughSeq) as Record<string, unknown>[];
+            let copied = 0;
+            let lastMessageAt: number | null = null;
+            for (const row of rows) {
+              const source = rowToMessage(row);
+              const message: Message = {
+                ...source,
+                id: newId("msg"),
+                sessionId: final.toSessionId,
+                runId: null,
+                status: source.status === "streaming" ? "interrupted" : source.status,
+                meta: { ...source.meta, copiedFrom: source.id },
+              };
+              this.#deps.db
+                .query(
+                  `INSERT INTO messages (id, session_id, seq, role, author_principal_id, run_id, status, origin, meta, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                )
+                .run(
+                  message.id,
+                  message.sessionId,
+                  message.seq,
+                  message.role,
+                  message.authorPrincipalId,
+                  message.runId,
+                  message.status,
+                  message.origin === null ? null : JSON.stringify(message.origin),
+                  JSON.stringify(message.meta),
+                  message.createdAt,
+                  message.updatedAt,
+                );
+              for (const part of this.#partsOf(source.id)) {
+                const data =
+                  part.data.type === "tool-call" &&
+                  (part.data.status === "pending" || part.data.status === "running")
+                    ? { ...part.data, status: "cancelled" as const }
+                    : part.data;
+                this.#insertPart({
+                  ...part,
+                  id: newId("prt"),
+                  messageId: message.id,
+                  status: part.status === "streaming" ? "interrupted" : part.status,
+                  data,
+                });
+              }
+              lastMessageAt = Math.max(lastMessageAt ?? 0, message.createdAt);
+              copied++;
+            }
+            if (lastMessageAt !== null)
+              this.#deps.db
+                .query(
+                  "UPDATE sessions SET last_message_at = MAX(COALESCE(last_message_at, 0), ?) WHERE id = ?",
+                )
+                .run(lastMessageAt, final.toSessionId);
+            if (!Object.isFrozen(final)) final.copied = copied;
+            return { copied };
+          })(),
       );
     },
 

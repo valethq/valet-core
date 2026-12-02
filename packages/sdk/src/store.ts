@@ -1,7 +1,7 @@
 import type { Audience } from "./acl";
-import type { MessageDelivery } from "./agent";
 import type { Caller, Denial } from "./events";
 import type { ModelRef } from "./inference";
+import type { AgentInteractionRequest, AgentInteractionResponse } from "./interaction";
 import type { PartTypes } from "./parttypes";
 import type { ChannelBinding } from "./platform";
 import type { Role, ToolResult } from "./tools";
@@ -111,8 +111,18 @@ export type PartData =
       summary?: string;
       error?: string;
     }
+  // spec-gap: interaction records are the pre-node timeline representation of agent@1 requests and answers.
+  | { type: "interaction-request"; interactionId: string; request: AgentInteractionRequest }
+  | {
+      type: "interaction-response";
+      interactionId: string;
+      response: AgentInteractionResponse;
+      resolvedByPrincipalId?: string;
+    }
   // kind: a registered part type id (9.4). title is the collapsed header, text what the model sees.
   | { type: "custom"; kind: string; title: string; text: string; data: unknown };
+
+export type MessageDelivery = "queue" | "interrupt";
 
 export type CancelledResult = { cancelled: true; cancelReason?: string; denied?: Denial };
 export interface ActorRef {
@@ -157,6 +167,8 @@ export interface Store {
     ): Promise<Session | CancelledResult>;
     delete(id: string): Promise<Session | CancelledResult>;
     setProviderState(id: string, provider: string, state: unknown): void; // no event: private bookkeeping for one provider
+    /** Identity-preserving project reassignment for a session and its descendants. */
+    move(id: string, projectId: string): Promise<Session | CancelledResult>;
     bind(id: string, binding: ChannelBinding): Promise<void>;
     findByBinding(platform: string, conversationId: string): Session | undefined;
   };
@@ -172,11 +184,16 @@ export interface Store {
       runId?: string;
       origin?: Message["origin"];
       status?: Message["status"];
-      /** Per-message delivery mode, stored as `meta.delivery`. */
-      delivery?: MessageDelivery;
       meta?: Record<string, unknown>;
+      delivery?: MessageDelivery;
       parts: PartData[];
     }): Promise<{ message: Message; parts: Part[] } | CancelledResult>;
+    /** Copies complete timeline rows without emitting wake-causing message.create events; streaming work is closed as interrupted. */
+    copy(q: {
+      fromSessionId: string;
+      toSessionId: string;
+      throughSeq: number;
+    }): Promise<{ copied: number } | CancelledResult>;
     /** Opens a streaming part; deltas go out as `message.delta` signals and are checkpointed to the row every 500ms. */
     openPart(messageId: string, data: PartData): PartWriter;
     complete(messageId: string, status: "complete" | "error" | "interrupted"): Promise<void>;

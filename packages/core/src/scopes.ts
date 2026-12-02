@@ -242,6 +242,7 @@ export function createScopeRegistry(opts: {
 
 /** Core scope definitions (3): core fixes the interfaces, never the impls. */
 export const CORE_SCOPE_DEFS: ScopeDefinition[] = [
+  { name: "agent", version: 1, cardinality: "one" },
   { name: "inference", version: 1, cardinality: "many" },
   { name: "tools", version: 1, cardinality: "many" },
   { name: "platform", version: 1, cardinality: "many" },
