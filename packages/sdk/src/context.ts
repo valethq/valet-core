@@ -1,4 +1,5 @@
 import type { ModelInfo, ModelMessage } from "./inference";
+import type { Message, Part } from "./store";
 import type { Role } from "./tools";
 
 export interface PersonaFile {
@@ -24,6 +25,8 @@ export interface ContextManager {
     role: Role;
     model?: { id: string; contextWindow?: number };
   }): Promise<string>;
+  /** spec-gap: formats selected stored messages for a harness that accepts history as prompt text. */
+  handoff?(req: { entries: { message: Message; parts: Part[] }[] }): Promise<string[]>;
   shouldCompact(req: {
     sessionId: string;
     model: ModelInfo;

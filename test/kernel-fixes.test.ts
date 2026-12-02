@@ -209,6 +209,18 @@ describe("boot failure cleanup", () => {
   });
 });
 
+describe("runtime scope dependencies", () => {
+  test("runtime scope lookups do not add an activation-order edge", () => {
+    const scheduler = pending("scheduler", { provides: ["tools@1"], runtimeRequires: ["agent@1"] });
+    const agent = pending("runtime", { provides: ["agent@1"], optionalRequires: ["tools@1"] });
+    expect(resolvePlugins([agent, scheduler], config([]), log).map((rec) => rec.id)).toEqual([
+      "scheduler",
+      "runtime",
+    ]);
+    expect(resolvePlugins([scheduler], config([]), log).map((rec) => rec.id)).toEqual(["scheduler"]);
+  });
+});
+
 describe("optional dependents of a cycle", () => {
   test("optional dependents are ordered and hard dependents of the cycle fail", () => {
     const records = [

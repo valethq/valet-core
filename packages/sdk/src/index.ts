@@ -7,6 +7,7 @@ export * from "./events";
 export * from "./http";
 export * from "./identity";
 export * from "./inference";
+export * from "./interaction";
 export * from "./mcp";
 export * from "./parttypes";
 export * from "./manifest";

@@ -26,6 +26,8 @@ export interface PluginManifest {
   requires?: string[];
   /** Like `requires`, but the plugin works without them. */
   optionalRequires?: string[];
+  /** spec-gap: scopes looked up at runtime. These add no activation-order dependency. */
+  runtimeRequires?: string[];
   /** Event namespace this plugin may emit under. Defaults to the id without the "valet-" prefix. */
   events?: { namespace?: string };
   /** Settings v3 document (12.1): config and settings UI in one. Core compiles it into the config schema. */

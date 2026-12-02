@@ -131,6 +131,7 @@ export function validateManifest(manifest: unknown): string[] {
   checkScopeList(m.provides, "provides", errors);
   checkScopeList(m.requires, "requires", errors);
   checkScopeList(m.optionalRequires, "optionalRequires", errors);
+  checkScopeList(m.runtimeRequires, "runtimeRequires", errors);
 
   const ns = isRecord(m.events) ? m.events.namespace : undefined;
   if (ns !== undefined && (typeof ns !== "string" || !ID_RE.test(ns))) {

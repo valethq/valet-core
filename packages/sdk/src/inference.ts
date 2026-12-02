@@ -1,3 +1,4 @@
+import type { AgentInteractionRequest, AgentInteractionResponse } from "./interaction";
 import type { ToolResult, ToolSpec } from "./tools";
 
 export interface ModelInfo {
@@ -134,7 +135,12 @@ export interface AgentSession {
   /** Persisted on the session so it can be reopened after a restart. */
   readonly resumeId: string;
   prompt(
-    input: { content: ModelContent[]; preamble?: string },
+    input: {
+      content: ModelContent[];
+      preamble?: string;
+      /** spec-gap: rebuilds the prompt if the adapter replaces the native thread before sending this turn. */
+      reseed?: () => Promise<ModelContent[]>;
+    },
     signal: AbortSignal,
   ): AsyncIterable<AgentEvent>;
   /** Switches the open session to another model or other options; `options` replaces the previous ones whole. */
@@ -159,7 +165,24 @@ export type AgentEvent =
       output?: string;
       exitCode?: number;
     }
+  /** @deprecated Use the structured interaction variant; kept while providers migrate. */
   | { type: "permission"; request: { callId: string; title: string }; respond(allow: boolean): void }
+  | {
+      type: "interaction";
+      request: AgentInteractionRequest & { id?: string };
+      /** Reject a response that is valid generically but cannot be used by this provider. */
+      validateResponse?(response: AgentInteractionResponse): boolean;
+      respond(response: AgentInteractionResponse): void | Promise<void>;
+      /** Releases a request the runtime can no longer answer. */
+      cancel?(): void;
+    }
+  // spec-gap: async questions can outlast the run that asked them.
+  | {
+      type: "async-question";
+      request: AgentInteractionRequest & { kind: "question" };
+      /** Delivers a reply to the originating turn, or returns false if it no longer accepts input. */
+      steer(text: string): Promise<boolean>;
+    }
   | { type: "usage"; contextTokens?: number; inputTokens?: number; outputTokens?: number }
   | { type: "notice"; level: "info" | "warning" | "error"; text: string }
   /** The harness started compacting its own context; valet opens a compaction part and never compacts it. */

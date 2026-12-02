@@ -196,28 +196,6 @@ describe("messages", () => {
     expect(seen.callers[0]?.actor).toEqual({ principalId: principal.id, role: "guest" });
   });
 
-  test("message.create stores a delivery mode in meta and rejects an unknown one", async () => {
-    const project = await makeProject();
-    const session = await makeSession(project.id);
-    const created = await view.messages.create({
-      sessionId: session.id,
-      role: "user",
-      delivery: "interrupt",
-      meta: { clientMessageId: "cm_1" },
-      parts: [],
-    });
-    if (isCancelled(created)) throw new Error("cancelled");
-    expect(created.message.meta).toEqual({ clientMessageId: "cm_1", delivery: "interrupt" });
-    await expect(
-      view.messages.create({
-        sessionId: session.id,
-        role: "user",
-        delivery: "later" as "queue",
-        parts: [],
-      }),
-    ).rejects.toThrow('delivery must be "queue" or "interrupt"');
-  });
-
   test("openPart streams deltas as signals and checkpoints the row", async () => {
     const project = await makeProject();
     const session = await makeSession(project.id);
@@ -587,5 +565,86 @@ describe("restart recovery", () => {
     expect(part?.status).toBe("interrupted");
     expect(part?.data).toEqual({ type: "text", text: "partial" });
     expect(store.findInterruptedRuns()).toEqual([]);
+  });
+});
+
+describe("agent@1 store primitives", () => {
+  test("message delivery is validated and persisted in meta", async () => {
+    const project = await makeProject();
+    const session = await makeSession(project.id);
+    const made = await view.messages.create({
+      sessionId: session.id,
+      role: "user",
+      delivery: "interrupt",
+      parts: [{ type: "text", text: "now" }],
+    });
+    if (isCancelled(made)) throw new Error("message.create cancelled");
+    expect(made.message.meta.delivery).toBe("interrupt");
+    await expect(
+      view.messages.create({
+        sessionId: session.id,
+        role: "user",
+        delivery: "queue",
+        meta: { delivery: "interrupt" },
+        parts: [{ type: "text", text: "bad" }],
+      }),
+    ).rejects.toThrow(/conflicting message delivery/);
+    await expect(
+      view.messages.create({
+        sessionId: session.id,
+        role: "user",
+        meta: { delivery: "steer" },
+        parts: [{ type: "text", text: "bad" }],
+      }),
+    ).rejects.toThrow(/unknown message delivery/);
+  });
+
+  test("messages.copy preserves order and provenance without message.create events", async () => {
+    const project = await makeProject();
+    const source = await makeSession(project.id);
+    const target = await makeSession(project.id);
+    for (const text of ["one", "two", "three"]) {
+      const made = await view.messages.create({
+        sessionId: source.id,
+        role: "user",
+        parts: [{ type: "text", text }],
+      });
+      if (isCancelled(made)) throw new Error("message.create cancelled");
+    }
+    let creates = 0;
+    bus.forPlugin("valet-watch").after("message.create", () => {
+      creates++;
+    });
+    const copied = await view.messages.copy({
+      fromSessionId: source.id,
+      toSessionId: target.id,
+      throughSeq: 2,
+    });
+    if (isCancelled(copied)) throw new Error("messages.copy cancelled");
+    expect(copied.copied).toBe(2);
+    expect(creates).toBe(0);
+    const entries = view.messages.list(target.id);
+    expect(entries.map((e) => e.message.seq)).toEqual([1, 2]);
+    expect(
+      entries.map((e) =>
+        e.parts[0]?.data.type === "text" ? (e.parts[0].data as { text: string }).text : "",
+      ),
+    ).toEqual(["one", "two"]);
+    expect(entries[0]?.message.meta.copiedFrom).toBeString();
+  });
+
+  test("sessions.move preserves every id in the tree", async () => {
+    const from = await makeProject();
+    const to = await makeProject();
+    const root = await makeSession(from.id);
+    const childmade = await view.sessions.create({ projectId: from.id, parentSessionId: root.id });
+    if (isCancelled(childmade)) throw new Error("child create cancelled");
+    const moved = await view.sessions.move(root.id, to.id);
+    if (isCancelled(moved)) throw new Error("move cancelled");
+    expect(moved.id).toBe(root.id);
+    expect(moved.projectId).toBe(to.id);
+    const child = view.sessions.get(childmade.id);
+    expect(child?.projectId).toBe(to.id);
+    expect(child?.parentSessionId).toBe(root.id);
   });
 });
