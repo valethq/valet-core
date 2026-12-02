@@ -656,6 +656,32 @@ describe("agent@1 store primitives", () => {
     }
   });
 
+  test("sessions.move refuses mixed-project trees as a unit", async () => {
+    const from = await makeProject();
+    const other = await makeProject();
+    const destination = await makeProject();
+    const root = await makeSession(from.id);
+    const child = await view.sessions.create({ projectId: other.id, parentSessionId: root.id });
+    if (isCancelled(child)) throw new Error("child create cancelled");
+    await expect(view.sessions.move(root.id, destination.id)).rejects.toThrow(
+      "the session tree spans projects",
+    );
+    expect(view.sessions.get(root.id)?.projectId).toBe(from.id);
+    expect(view.sessions.get(child.id)?.projectId).toBe(other.id);
+  });
+
+  test("sessions.move leaves the tree in place if membership changes before commit", async () => {
+    const from = await makeProject();
+    const to = await makeProject();
+    const root = await makeSession(from.id);
+    bus.forPlugin("valet-watch").before("session.move", async () => {
+      await view.sessions.create({ projectId: from.id, parentSessionId: root.id });
+    });
+    await expect(view.sessions.move(root.id, to.id)).rejects.toThrow("the session tree changed during move");
+    expect(view.sessions.list({ projectId: from.id })).toHaveLength(2);
+    expect(view.sessions.list({ projectId: to.id })).toHaveLength(0);
+  });
+
   test("sessions.move preserves every id in the tree", async () => {
     const from = await makeProject();
     const to = await makeProject();
