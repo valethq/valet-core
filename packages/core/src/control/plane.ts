@@ -375,14 +375,22 @@ export function createControlPlane(
   coreEvents.after("session.move", (e) => {
     if (e.cancelled) return;
     const { session, projectId } = e.payload;
-    const sessions = e.payload.sessions.flatMap(({ id }) => {
+    const sources = e.payload.sessions.length > 0 ? e.payload.sessions : [session];
+    const sessionIds = sources.map(({ id }) => id);
+    hub.recheckTopics(sessionIds.map((id) => `session:${id}`));
+    const removed = new Map<string, string[]>();
+    for (const source of sources) {
+      if (source.projectId === projectId) continue;
+      const ids = removed.get(source.projectId) ?? [];
+      ids.push(source.id);
+      removed.set(source.projectId, ids);
+    }
+    for (const [sourceProjectId, removedSessionIds] of removed)
+      hub.publish(`sessions:${sourceProjectId}`, "session.move", { removedSessionIds });
+    const sessions = sessionIds.flatMap((id) => {
       const current = coreStore.sessions.get(id);
       return current?.projectId === projectId ? [current] : [];
     });
-    const sessionIds = sessions.map(({ id }) => id);
-    hub.recheckTopics(sessionIds.map((id) => `session:${id}`));
-    if (session.projectId !== projectId)
-      hub.publish(`sessions:${session.projectId}`, "session.move", { removedSessionIds: sessionIds });
     hub.publish(`sessions:${projectId}`, "session.move", { sessions });
   });
   coreEvents.after("message.create", (e) => {

@@ -6,6 +6,7 @@ import {
   type Caller,
   type CancelledResult,
   ServiceDeniedError,
+  type Session,
   type Store,
   type ValetEvents,
 } from "@valethq/sdk";
@@ -656,18 +657,29 @@ describe("agent@1 store primitives", () => {
     }
   });
 
-  test("sessions.move refuses mixed-project trees as a unit", async () => {
+  test("sessions.move carries mixed-project descendants as one tree", async () => {
     const from = await makeProject();
     const other = await makeProject();
     const destination = await makeProject();
     const root = await makeSession(from.id);
     const child = await view.sessions.create({ projectId: other.id, parentSessionId: root.id });
     if (isCancelled(child)) throw new Error("child create cancelled");
-    await expect(view.sessions.move(root.id, destination.id)).rejects.toThrow(
-      "the session tree spans projects",
-    );
-    expect(view.sessions.get(root.id)?.projectId).toBe(from.id);
-    expect(view.sessions.get(child.id)?.projectId).toBe(other.id);
+    const nested = await view.sessions.create({ projectId: from.id, parentSessionId: child.id });
+    if (isCancelled(nested)) throw new Error("nested create cancelled");
+    let published: { session: Session; projectId: string; sessions: Session[] } | undefined;
+    bus.forPlugin("valet-watch").after("session.move", (e) => {
+      published = e.payload;
+    });
+    const moved = await view.sessions.move(root.id, destination.id);
+    if (isCancelled(moved)) throw new Error("move cancelled");
+    expect(moved.projectId).toBe(destination.id);
+    expect(view.sessions.get(root.id)?.projectId).toBe(destination.id);
+    expect(view.sessions.get(child.id)?.projectId).toBe(destination.id);
+    expect(view.sessions.get(nested.id)?.projectId).toBe(destination.id);
+    expect(view.sessions.get(nested.id)?.parentSessionId).toBe(child.id);
+    expect(published?.sessions.find((session) => session.id === root.id)?.projectId).toBe(from.id);
+    expect(published?.sessions.find((session) => session.id === child.id)?.projectId).toBe(other.id);
+    expect(published?.sessions.find((session) => session.id === nested.id)?.projectId).toBe(from.id);
   });
 
   test("sessions.move leaves the tree in place if membership changes before commit", async () => {

@@ -495,8 +495,6 @@ export class StoreView implements Store {
       if (!root) throw new Error(`unknown session "${id}"`);
       if (!this.projects.get(projectId)) throw new Error(`unknown project "${projectId}"`);
       const sessions = this.#sessionTree(root);
-      if (sessions.some((session) => session.projectId !== root.projectId))
-        throw new Error("the session tree spans projects");
       const sourceProjectId = root.projectId;
       const planned = new Set(sessions.map((session) => session.id));
       return this.#action(this.#caller, "session.move", { session: root, projectId, sessions }, (final) =>
@@ -505,8 +503,7 @@ export class StoreView implements Store {
           const source = this.#getSession(final.session.id);
           if (!source) throw new Error(`unknown session "${final.session.id}"`);
           const tree = this.#sessionTree(source);
-          if (tree.some((session) => session.projectId !== source.projectId))
-            throw new Error("the session tree spans projects");
+          if (!Object.isFrozen(final)) final.sessions = tree;
           const ids = tree.map(({ id }) => id);
           if (
             source.id !== id ||
@@ -530,7 +527,6 @@ export class StoreView implements Store {
           }
           const movedRoot = moved.find((session) => session.id === final.session.id);
           if (movedRoot === undefined) throw new Error(`unknown session "${final.session.id}"`);
-          if (!Object.isFrozen(final)) final.sessions = moved;
           return movedRoot;
         })(),
       );

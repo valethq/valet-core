@@ -15,7 +15,7 @@ declare module "./events" {
       patch: Partial<Pick<Session, "title" | "color" | "status" | "settings">>;
     };
     "session.delete": { session: Session };
-    // spec-gap: session is the source snapshot and sessions contains the moved tree after commit.
+    // spec-gap: session and sessions are source-tree snapshots; sessions.move returns the moved root.
     "session.move": { session: Session; projectId: string; sessions: Session[] };
     "message.create": { message: Message; parts: Part[] };
     // spec-gap: copy primitive for agent@1 fork; payload copied is filled by the write.
