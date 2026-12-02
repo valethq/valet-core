@@ -93,9 +93,29 @@ export class WsHub {
     this.#buffers.set(topic, buffer);
     const frame: ServerFrame = { type: "event", topic, seq, name, data };
     for (const ws of this.#sockets) {
-      if (!ws.data.closed && ws.data.subs.has(topic)) send(ws, frame);
+      if (ws.data.closed || !ws.data.subs.has(topic)) continue;
+      if (topic.startsWith("session:") && !this.#allowSubscription(ws, topic)) continue;
+      send(ws, frame);
     }
   };
+
+  #allowSubscription(ws: HubSocket, topic: string): boolean {
+    const decision = this.#deps.authorize(ws.data.caller, "ws.sub", topic, { type: "sub", topics: [topic] });
+    if (decision.allow) return true;
+    ws.data.subs.delete(topic);
+    send(ws, deniedFrame(topic, decision));
+    return false;
+  }
+
+  /** A resource changed without changing the socket identity. */
+  recheckTopics(topics: readonly string[]): void {
+    for (const ws of this.#sockets) {
+      if (ws.data.closed) continue;
+      for (const topic of topics) {
+        if (ws.data.subs.has(topic)) this.#allowSubscription(ws, topic);
+      }
+    }
+  }
 
   open(ws: HubSocket): void {
     this.#sockets.add(ws);
@@ -133,12 +153,7 @@ export class WsHub {
         if (!found.ok || found.principal.id !== ws.data.principal?.id) return this.#kick(ws);
         ws.data.principal = found.principal;
         ws.data.caller = found.caller;
-        for (const topic of [...ws.data.subs]) {
-          const d = this.#deps.authorize(found.caller, "ws.sub", topic, { type: "sub", topics: [topic] });
-          if (d.allow) continue;
-          ws.data.subs.delete(topic);
-          send(ws, deniedFrame(topic, d));
-        }
+        for (const topic of ws.data.subs) this.#allowSubscription(ws, topic);
       }),
     );
   }
@@ -208,6 +223,7 @@ export class WsHub {
         send(ws, deniedFrame(topic, denied));
         continue;
       }
+      if (ws.data.closed || !this.#allowSubscription(ws, topic)) continue;
       const since = frame.since?.[topic];
       const buffer = this.#buffers.get(topic) ?? [];
       const latest = this.#seq.get(topic) ?? 0;

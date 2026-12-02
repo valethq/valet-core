@@ -212,6 +212,21 @@ export class StoreView implements Store {
     return row === null ? undefined : rowToSession(row as Record<string, unknown>);
   }
 
+  #sessionTree(root: Session): Session[] {
+    return this.#deps.db
+      .query<Record<string, unknown>, [string, string]>(`
+        WITH RECURSIVE tree(id) AS (
+          SELECT ?
+          UNION
+          SELECT sessions.id FROM sessions JOIN tree ON sessions.parent_session_id = tree.id
+          WHERE sessions.project_id = ?
+        )
+        SELECT sessions.*, ${lastResponseAt("sessions.id")} FROM sessions JOIN tree USING (id)
+      `)
+      .all(root.id, root.projectId)
+      .map(rowToSession);
+  }
+
   #getRun(id: string): Run | undefined {
     const row = this.#deps.db.query("SELECT * FROM runs WHERE id = ?").get(id);
     return row === null ? undefined : rowToRun(row as Record<string, unknown>);
@@ -483,30 +498,14 @@ export class StoreView implements Store {
       return this.#action(
         this.#caller,
         "session.move",
-        { session: root, projectId, sessions: [root] },
+        { session: root, projectId, sessions: this.#sessionTree(root) },
         (final) =>
           this.#deps.db.transaction(() => {
             if (!this.projects.get(final.projectId)) throw new Error(`unknown project "${final.projectId}"`);
-            const all = this.#deps.db.query("SELECT id, parent_session_id FROM sessions").all() as {
-              id: string;
-              parent_session_id: string | null;
-            }[];
-            const children = new Map<string, string[]>();
-            for (const row of all) {
-              if (row.parent_session_id === null) continue;
-              const list = children.get(row.parent_session_id) ?? [];
-              list.push(row.id);
-              children.set(row.parent_session_id, list);
-            }
-            const ids: string[] = [];
-            const walk = (sessionId: string): void => {
-              ids.push(sessionId);
-              for (const child of children.get(sessionId) ?? []) walk(child);
-            };
-            walk(final.session.id);
-            const now = Date.now();
             const source = this.#getSession(final.session.id);
             if (!source) throw new Error(`unknown session "${final.session.id}"`);
+            const ids = this.#sessionTree(source).map(({ id }) => id);
+            const now = Date.now();
             const parent = source.parentSessionId ? this.#getSession(source.parentSessionId) : undefined;
             if (parent && parent.projectId !== final.projectId && !ids.includes(parent.id)) {
               this.#deps.db.query("UPDATE sessions SET parent_session_id = NULL WHERE id = ?").run(source.id);
@@ -711,11 +710,11 @@ export class StoreView implements Store {
                   message.updatedAt,
                 );
               for (const part of this.#partsOf(source.id)) {
-                const data =
-                  part.data.type === "tool-call" &&
-                  (part.data.status === "pending" || part.data.status === "running")
-                    ? { ...part.data, status: "cancelled" as const }
-                    : part.data;
+                let { data } = part;
+                if (data.type === "tool-call" && (data.status === "pending" || data.status === "running"))
+                  data = { ...data, status: "cancelled" };
+                else if (data.type === "compaction" && data.status === "in_progress")
+                  data = { ...data, status: "cancelled" };
                 this.#insertPart({
                   ...part,
                   id: newId("prt"),
