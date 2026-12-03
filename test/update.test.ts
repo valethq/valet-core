@@ -102,12 +102,17 @@ exec "$TEST_REAL_GIT" "$@"
       const result = Bun.spawnSync(command, { env: updateEnv });
       const output = result.stdout.toString();
       expect(result.exitCode).toBe(1);
-      expect(output).toContain("a-blocked  •  Failed  •  Cannot fast-forward (1 ahead, 1 behind)");
+      const displayRows = output.split("\n").filter((line) => line.includes("•"));
+      expect(displayRows).toHaveLength(3);
+      expect(new Set(displayRows.map((line) => line.indexOf("•"))).size).toBe(1);
+      expect(new Set(displayRows.map((line) => line.lastIndexOf("•"))).size).toBe(1);
+      const normalizedOutput = output.replace(/ +/g, " ");
+      expect(normalizedOutput).toContain("a-blocked • Failed • Cannot fast-forward (1 ahead, 1 behind)");
       expect(output).not.toContain("\x1b");
       expect(git(core.dir, "rev-parse", "HEAD")).toBe(core.remoteHead);
       expect(git(healthy.dir, "rev-parse", "HEAD")).toBe(healthy.remoteHead);
       expect(git(blocked.dir, "rev-parse", "HEAD")).toBe(blockedHead);
-      expect(output.split("z-healthy  •  Finished")).toHaveLength(2);
+      expect(normalizedOutput.split("z-healthy • Finished")).toHaveLength(2);
       if (process.platform !== "win32") {
         let running = 0;
         let peak = 0;
@@ -123,7 +128,7 @@ exec "$TEST_REAL_GIT" "$@"
             .some((sequence) => /^(?:\?1049|[0-3]?J|H)/.test(sequence));
         let screen = "";
         const interactive = Bun.spawn(command, {
-          env: { ...updateEnv, TERM: "xterm-256color" },
+          env: { ...updateEnv, TERM: "xterm-256color", NO_COLOR: "", FORCE_COLOR: "1" },
           terminal: {
             cols: 100,
             rows: 24,
@@ -134,9 +139,12 @@ exec "$TEST_REAL_GIT" "$@"
         });
         try {
           expect(await interactive.exited).toBe(1);
-          expect(screen).toContain("valet-core  •  Queued");
+          const plainScreen = Bun.stripANSI(screen).replace(/ +/g, " ");
+          expect(plainScreen).toContain("valet-core • Queued");
           expect(screen).toContain("Counting objects 17%");
-          expect(screen).toContain("Finished  •  Already up to date");
+          expect(plainScreen).toContain("Finished • Already up to date");
+          expect(screen).toContain("\x1b[1m\x1b[32mFinished");
+          expect(screen).toContain("\x1b[1m\x1b[31mFailed");
           expect(screen).toContain("\x1b[3A");
           expect(usesFullScreen(screen)).toBe(false);
         } finally {
