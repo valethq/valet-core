@@ -11,12 +11,12 @@ test.skipIf(skipInstaller)(
   () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "valet-install-win-"));
     try {
-      const installDir = join(root, "programs", "valet core");
-      const binDir = join(root, "bin");
+      const installDir = join(root, "programs", "valet coré");
+      const binDir = join(installDir, "bin");
       const env = {
         ...process.env,
-        VALET_INSTALL_DIR: installDir,
-        VALET_BIN_DIR: binDir,
+        VALET_INSTALL_DIR: join("programs", "valet coré"),
+        VALET_BIN_DIR: join("programs", "valet coré", "bin"),
         NO_COLOR: "1",
       };
       const installer = join(repo, "install.ps1");
@@ -25,9 +25,10 @@ test.skipIf(skipInstaller)(
       expect(installed.exitCode, installed.stderr.toString()).toBe(0);
 
       const valet = join(binDir, "valet.cmd");
-      const updater = join(binDir, "valet-update.cmd");
-      expect(readFileSync(valet, "utf8")).toContain("packages\\core\\src\\cli.ts");
-      expect(readFileSync(updater, "utf8")).toContain("packages\\core\\src\\valet-update.ts");
+      expect(readFileSync(join(binDir, "valet.ps1"), "utf8")).toContain("packages\\core\\src\\cli.ts");
+      expect(readFileSync(join(binDir, "valet-update.ps1"), "utf8")).toContain(
+        "packages\\core\\src\\valet-update.ts",
+      );
       expect(existsSync(join(installDir, ".git"))).toBe(false);
 
       const home = join(root, "home");

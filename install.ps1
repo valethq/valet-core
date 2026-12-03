@@ -18,20 +18,22 @@ function Step([string]$Message) {
 }
 
 $sourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+$BinDir = [System.IO.Path]::GetFullPath($BinDir)
 $installParent = Split-Path -Parent $InstallDir
 $installName = Split-Path -Leaf $InstallDir
 if ([string]::IsNullOrWhiteSpace($installParent) -or [string]::IsNullOrWhiteSpace($installName)) {
   Fail "The install directory must be a full directory path."
 }
 
-foreach ($path in @($InstallDir, (Join-Path $BinDir "valet.cmd"), (Join-Path $BinDir "valet-update.cmd"))) {
+foreach ($path in @($InstallDir, (Join-Path $BinDir "valet.cmd"), (Join-Path $BinDir "valet-update.cmd"), (Join-Path $BinDir "valet.ps1"), (Join-Path $BinDir "valet-update.ps1"))) {
   if (Test-Path $path) { Fail "$path already exists." }
 }
 
 try {
-  New-Item -ItemType Directory -Force -Path $installParent, $BinDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $installParent | Out-Null
 } catch {
-  Fail "The install and bin directories must be writable."
+  Fail "The install directory must be writable."
 }
 
 $bunCommand = Get-Command bun.exe -ErrorAction SilentlyContinue
@@ -98,12 +100,25 @@ try {
   if (Test-Path $staging) { Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue }
 }
 
-$valetTarget = Join-Path $InstallDir "packages\core\src\cli.ts"
-$updateTarget = Join-Path $InstallDir "packages\core\src\valet-update.ts"
+try {
+  New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+} catch {
+  Fail "The bin directory must be writable."
+}
+
+function Write-Launcher([string]$Name, [string]$Target) {
+  $commandShim = Join-Path $BinDir "$Name.cmd"
+  $powerShellShim = Join-Path $BinDir "$Name.ps1"
+  $escapedBun = $bunPath.Replace("'", "''")
+  $escapedTarget = $Target.Replace("'", "''")
+  Set-Content -LiteralPath $powerShellShim -Encoding UTF8 -Value "& '$escapedBun' '$escapedTarget' @args`r`n"
+  Set-Content -LiteralPath $commandShim -Encoding ASCII -Value "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0$Name.ps1`" %*`r`n"
+}
+
+Write-Launcher "valet" (Join-Path $InstallDir "packages\core\src\cli.ts")
+Write-Launcher "valet-update" (Join-Path $InstallDir "packages\core\src\valet-update.ts")
 $valetShim = Join-Path $BinDir "valet.cmd"
 $updateShim = Join-Path $BinDir "valet-update.cmd"
-Set-Content -LiteralPath $valetShim -Encoding ASCII -Value "@echo off`r`n`"$bunPath`" `"$valetTarget`" %*`r`n"
-Set-Content -LiteralPath $updateShim -Encoding ASCII -Value "@echo off`r`n`"$bunPath`" `"$updateTarget`" %*`r`n"
 
 Write-Host ""
 Write-Host "Installed $valetShim and $updateShim" -ForegroundColor Green
