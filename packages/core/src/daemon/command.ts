@@ -5,13 +5,26 @@ import { defaultValetHome } from "../config";
 import { expandHome } from "../paths";
 import { detachDaemon, showDaemonStatus, stopDaemon } from "./process";
 import { runDaemon } from "./run";
+import { launchdService } from "./service/launchd";
+import { systemdService } from "./service/systemd";
+import { windowsService } from "./service/windows";
 
 function help(write: (text: string) => void): void {
   write(`${pc.bold("Usage:")} valet daemon <command>
 
   ${pc.cyan("start")}   [--home <dir>] [--detach]  Run Valet in this terminal
   ${pc.cyan("status")}  [--home <dir>]             Check the daemon
-  ${pc.cyan("stop")}    [--home <dir>]             Shut the daemon down`);
+  ${pc.cyan("stop")}    [--home <dir>]             Shut the daemon down
+  ${pc.cyan("service")} <command>                 Manage the startup service`);
+}
+
+function serviceHelp(write: (text: string) => void): void {
+  write(`${pc.bold("Usage:")} valet daemon service <command>
+
+  ${pc.cyan("install")} [--home <dir>]  Register and start the startup service
+  ${pc.cyan("start")}                   Start the installed service
+  ${pc.cyan("stop")}                    Stop the service
+  ${pc.cyan("uninstall")}               Stop and remove the service`);
 }
 
 const homeFlag = { type: "string" } as const;
@@ -26,9 +39,55 @@ function usageError(error: unknown): number {
   return 2;
 }
 
+function serviceCommand(args: string[], cli: string): number {
+  const [action, ...flags] = args;
+  if (action === "--help" || action === "-h" || flags.includes("--help") || flags.includes("-h")) {
+    serviceHelp(console.log);
+    return 0;
+  }
+  if (action !== "install" && action !== "uninstall" && action !== "start" && action !== "stop") {
+    serviceHelp(console.error);
+    return 2;
+  }
+
+  let home: string;
+  try {
+    if (action === "install") {
+      home = readHome(parseArgs({ args: flags, options: { home: homeFlag } }).values.home);
+    } else {
+      parseArgs({ args: flags });
+      home = readHome(undefined);
+    }
+  } catch (error) {
+    return usageError(error);
+  }
+
+  const options = { home, cli };
+  switch (process.platform) {
+    case "linux":
+      systemdService(action, options);
+      break;
+    case "darwin":
+      launchdService(action, options);
+      break;
+    case "win32":
+      windowsService(action, options);
+      break;
+    default:
+      throw new Error("Service management is available on Linux, macOS, and Windows");
+  }
+  console.log(
+    pc.green(
+      `Valet service ${{ install: "installed", uninstall: "uninstalled", start: "started", stop: "stopped" }[action]}.`,
+    ),
+  );
+  return 0;
+}
+
 export async function daemonCommand(args: string[], cli: string): Promise<number> {
   const [action, ...flags] = args;
   try {
+    if (action === "service") return serviceCommand(flags, cli);
     if (action === "--help" || action === "-h" || flags.includes("--help") || flags.includes("-h")) {
       help(console.log);
       return 0;

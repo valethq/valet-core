@@ -60,6 +60,23 @@ another terminal. Detached output goes to `logs/daemon.log` under the Valet home
 accept `--home <dir>` and default to `VALET_HOME` or `~/.valet`. Status refers to the daemon for
 that home and exits with status 1 when it is stopped. The old `valet start` spelling still works.
 
+```sh
+valet daemon service install
+valet daemon service stop
+valet daemon service start
+valet daemon service uninstall
+```
+
+`install` registers and starts the service using the current Bun and Valet paths. Use
+`install --home <dir>` to select a different Valet home. Uninstall removes the registration and
+keeps the Valet home and its data.
+
+- **Linux** uses the `valet.service` systemd user unit. Installation enables lingering for startup
+  before login. Lingering applies to the account and stays enabled after uninstall.
+- **macOS** uses a system LaunchDaemon that runs as your user at boot. Service management may
+  prompt for administrator access.
+- **Windows** uses a Scheduled Task under your account. It starts at Windows sign-in.
+
 ## Rules
 
 - **Caller identity is stamped by core.** Every emit, hook event, store write and scope call
