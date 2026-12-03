@@ -7,7 +7,6 @@ export type UpdateState =
   | "Pulling"
   | "Verifying"
   | "Finished"
-  | "Already up to date"
   | "Failed"
   | "Skipped"
   | "Cancelled";

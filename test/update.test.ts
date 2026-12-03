@@ -131,7 +131,7 @@ exec "$TEST_REAL_GIT" "$@"
           expect(await interactive.exited).toBe(1);
           expect(screen).toContain("valet-core  •  Queued");
           expect(screen).toContain("Counting objects 17%");
-          expect(screen).toContain("Already up to date");
+          expect(screen).toContain("Finished  •  Already up to date");
           expect(screen).toContain("\x1b[?1049l");
         } finally {
           interactive.terminal?.close();

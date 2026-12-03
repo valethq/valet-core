@@ -123,8 +123,9 @@ async function updateCheckout(row: UpdateRow, pull: PullOptions): Promise<void> 
   row.state = "Verifying";
   delete row.detail;
   const current = await localOutput(dir, "rev-parse", "HEAD");
-  row.state = previous === current ? "Already up to date" : "Finished";
-  if (previous !== current) row.detail = `${previous.slice(0, 12)} → ${current.slice(0, 12)}`;
+  row.state = "Finished";
+  row.detail =
+    previous === current ? "Already up to date" : `${previous.slice(0, 12)} → ${current.slice(0, 12)}`;
 }
 
 interface UpdateOptions {
