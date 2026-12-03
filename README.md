@@ -64,6 +64,7 @@ that home and exits with status 1 when it is stopped. The old `valet start` spel
 valet daemon service install
 valet daemon service stop
 valet daemon service start
+valet daemon service restart
 valet daemon service uninstall
 ```
 

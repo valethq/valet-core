@@ -24,6 +24,7 @@ function serviceHelp(write: (text: string) => void): void {
   ${pc.cyan("install")} [--home <dir>]  Register and start the startup service
   ${pc.cyan("start")}                   Start the installed service
   ${pc.cyan("stop")}                    Stop the service
+  ${pc.cyan("restart")}                 Restart the service
   ${pc.cyan("uninstall")}               Stop and remove the service`);
 }
 
@@ -45,7 +46,13 @@ function serviceCommand(args: string[], cli: string): number {
     serviceHelp(console.log);
     return 0;
   }
-  if (action !== "install" && action !== "uninstall" && action !== "start" && action !== "stop") {
+  if (
+    action !== "install" &&
+    action !== "uninstall" &&
+    action !== "start" &&
+    action !== "stop" &&
+    action !== "restart"
+  ) {
     serviceHelp(console.error);
     return 2;
   }
@@ -78,7 +85,7 @@ function serviceCommand(args: string[], cli: string): number {
   }
   console.log(
     pc.green(
-      `Valet service ${{ install: "installed", uninstall: "uninstalled", start: "started", stop: "stopped" }[action]}.`,
+      `Valet service ${{ install: "installed", uninstall: "uninstalled", start: "started", stop: "stopped", restart: "restarted" }[action]}.`,
     ),
   );
   return 0;

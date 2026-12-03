@@ -65,9 +65,7 @@ export function windowsService(action: ServiceAction, options: ServiceOptions): 
     if (action === "uninstall") return;
     throw new Error("Valet task is not installed or cannot be accessed");
   }
-  if (action === "start") native(["schtasks.exe", "/run", "/tn", task]);
-  else {
-    native(["schtasks.exe", "/end", "/tn", task]);
-    if (action === "uninstall") native(["schtasks.exe", "/delete", "/tn", task, "/f"]);
-  }
+  if (action !== "start") native(["schtasks.exe", "/end", "/tn", task]);
+  if (action === "start" || action === "restart") native(["schtasks.exe", "/run", "/tn", task]);
+  if (action === "uninstall") native(["schtasks.exe", "/delete", "/tn", task, "/f"]);
 }

@@ -36,10 +36,12 @@ test.skipIf(process.platform !== "linux")("daemon service manages its systemd us
     expect(definition).toContain(`"daemon" "start" "--home" "${home.replace("%", "%%")}"`);
     expect(service("stop").exitCode).toBe(0);
     expect(service("start").exitCode).toBe(0);
+    expect(service("restart").exitCode).toBe(0);
     expect(service("uninstall").exitCode).toBe(0);
     expect(Bun.file(unit).size).toBe(0);
     expect(readFileSync(calls, "utf8")).toContain("systemctl --user enable --now valet.service\n");
     expect(readFileSync(calls, "utf8")).toContain("loginctl enable-linger ");
+    expect(readFileSync(calls, "utf8")).toContain("systemctl --user restart valet.service\n");
     writeFileSync(unit, "# user-maintained service");
     expect(service("uninstall").exitCode).toBe(1);
     expect(readFileSync(unit, "utf8")).toBe("# user-maintained service");

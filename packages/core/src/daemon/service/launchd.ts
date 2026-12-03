@@ -77,5 +77,6 @@ ${args}
     return;
   }
   if (loaded()) native(["sudo", "/bin/launchctl", "bootout", target]);
+  if (action === "restart") native(["sudo", "/bin/launchctl", "bootstrap", "system", path]);
   if (action === "uninstall") native(["sudo", "/bin/rm", path]);
 }

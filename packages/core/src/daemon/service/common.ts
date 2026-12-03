@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-export type ServiceAction = "start" | "stop" | "install" | "uninstall";
+export type ServiceAction = "start" | "stop" | "restart" | "install" | "uninstall";
 
 export interface ServiceOptions {
   home: string;
