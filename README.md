@@ -16,7 +16,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification
 
 ## Install the CLI on Linux or macOS
 
-From a Git checkout, run `./install.sh` as your user with Bun on your `PATH`. The installer copies
+From a Git checkout, run `./install.sh` as your user. The installer copies
 the tracked checkout files to `/opt/valet/valet-core` on Linux or
 `~/Library/Application Support/valet/valet-core` on macOS. It installs runtime dependencies there
 and links the executable to `~/.local/bin/valet`. Add `~/.local/bin` to your `PATH` to run
@@ -27,6 +27,10 @@ On Linux, your user needs write access to `/opt/valet`. If that directory does n
 ```sh
 sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/valet
 ```
+
+If Bun is missing, the installer asks before running the [official Bun installer](https://bun.com/install).
+On Linux, Bun's installer requires `unzip`. After installation, follow the printed `PATH` instructions
+and reload your shell if needed.
 
 On either system, run:
 
