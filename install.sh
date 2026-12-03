@@ -87,7 +87,7 @@ git -C "$source_dir" ls-files -z |
   tar -C "$checkout" -xf -
 
 step "Installing Valet dependencies"
-(cd -- "$checkout" && bun install --production --frozen-lockfile)
+(cd -- "$checkout" && bun install --frozen-lockfile)
 
 mv -n -- "$checkout" "$install_parent/"
 [[ ! -d "$checkout" ]] || fail "$install_dir already exists."
