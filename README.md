@@ -14,16 +14,23 @@ bun packages/core/src/cli.ts start
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification.
 
-## Install the CLI on Linux
+## Install the CLI on Linux or macOS
 
 From a Git checkout, run `./install.sh` as your user with Bun on your `PATH`. The installer copies
-the tracked checkout files to `/opt/valet/valet-core`, installs runtime dependencies there, and links
-the executable to `~/.local/bin/valet`. Add `~/.local/bin` to your `PATH` to run `valet` by name.
+the tracked checkout files to `/opt/valet/valet-core` on Linux or
+`~/Library/Application Support/valet/valet-core` on macOS. It installs runtime dependencies there
+and links the executable to `~/.local/bin/valet`. Add `~/.local/bin` to your `PATH` to run
+`valet` by name.
 
-Your user needs write access to `/opt/valet`. If that directory does not exist yet, create it first:
+On Linux, your user needs write access to `/opt/valet`. If that directory does not exist yet, create it first:
 
 ```sh
 sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/valet
+```
+
+On either system, run:
+
+```sh
 ./install.sh
 valet --help
 valet plugin list

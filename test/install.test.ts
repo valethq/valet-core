@@ -1,18 +1,29 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readlinkSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const repo = join(import.meta.dir, "..");
 
-test.skipIf(process.platform !== "linux" || !existsSync(join(repo, ".git")))(
-  "Linux installer links a working CLI and preserves an existing install",
+test.skipIf(!["linux", "darwin"].includes(process.platform) || !existsSync(join(repo, ".git")))(
+  "installer links a working CLI and preserves an existing install",
   () => {
-    const root = mkdtempSync(join(tmpdir(), "valet-install-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "valet-install-"));
     try {
-      const installDir = join(root, "opt", "valet core");
+      const installDir =
+        process.platform === "darwin"
+          ? join(root, "Library", "Application Support", "valet", "valet-core")
+          : join(root, "opt", "valet core");
       const binDir = join(root, "local bin");
-      const env = { ...process.env, VALET_INSTALL_DIR: installDir, VALET_BIN_DIR: binDir, NO_COLOR: "1" };
+      const env = {
+        ...process.env,
+        HOME: root,
+        BUN_INSTALL_CACHE_DIR:
+          process.env.BUN_INSTALL_CACHE_DIR ?? join(process.env.HOME ?? root, ".bun", "install", "cache"),
+        VALET_INSTALL_DIR: process.platform === "darwin" ? "" : installDir,
+        VALET_BIN_DIR: binDir,
+        NO_COLOR: "1",
+      };
       const installer = join(repo, "install.sh");
       const installed = Bun.spawnSync([installer], { cwd: root, env });
       expect(installed.exitCode, installed.stderr.toString()).toBe(0);
