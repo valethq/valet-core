@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import pc from "picocolors";
+import { withSpinner } from "../spinner";
 import { daemonState, requestDaemonStop } from "./instance";
 
 const WAIT_MS = 30_000;
@@ -22,15 +23,15 @@ export async function stopDaemon(home: string): Promise<void> {
     return;
   }
   requestDaemonStop(home, state);
-  const deadline = Date.now() + WAIT_MS;
-  while (Date.now() < deadline) {
-    if (daemonState(home)?.id !== state.id) {
-      console.log(pc.green("Valet stopped."));
-      return;
+  await withSpinner("Stopping Valet", async () => {
+    const deadline = Date.now() + WAIT_MS;
+    while (Date.now() < deadline) {
+      if (daemonState(home)?.id !== state.id) return;
+      await Bun.sleep(100);
     }
-    await Bun.sleep(100);
-  }
-  throw new Error(`Valet (PID ${state.pid}) is still stopping`);
+    throw new Error(`Valet (PID ${state.pid}) is still stopping`);
+  });
+  console.log(pc.green("Valet stopped."));
 }
 
 export async function detachDaemon(home: string, cli: string): Promise<void> {
@@ -53,18 +54,20 @@ export async function detachDaemon(home: string, cli: string): Promise<void> {
     }
   })();
 
-  const deadline = Date.now() + WAIT_MS;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null || child.signalCode !== null)
-      throw new Error(`Valet exited during startup. See ${logPath}`);
-    const state = daemonState(home);
-    if (state?.pid === child.pid && state.phase === "running") {
-      child.unref();
-      console.log(`${pc.green("Valet started")} (PID ${child.pid}). Logs: ${logPath}`);
-      return;
-    }
-    await Bun.sleep(100);
+  try {
+    await withSpinner("Starting Valet", async () => {
+      const deadline = Date.now() + WAIT_MS;
+      while (Date.now() < deadline) {
+        if (child.exitCode !== null || child.signalCode !== null)
+          throw new Error(`Valet exited during startup. See ${logPath}`);
+        const state = daemonState(home);
+        if (state?.pid === child.pid && state.phase === "running") return;
+        await Bun.sleep(100);
+      }
+      throw new Error(`Valet startup has not completed (PID ${child.pid}). See ${logPath}`);
+    });
+  } finally {
+    child.unref();
   }
-  child.unref();
-  throw new Error(`Valet startup has not completed (PID ${child.pid}). See ${logPath}`);
+  console.log(`${pc.green("Valet started")} (PID ${child.pid}). Logs: ${logPath}`);
 }

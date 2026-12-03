@@ -13,6 +13,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@clack/prompts": "1.9.0",
     "@valethq/sdk": "workspace:*",
     "picocolors": "1.1.1"
   }
