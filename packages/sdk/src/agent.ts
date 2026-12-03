@@ -45,8 +45,8 @@ export interface AgentSessionState {
   compacting: boolean;
   pendingInputs: AgentPendingInput[];
   pendingInteractions: AgentInteraction[];
-  /** The ref the runtime will try first for the next run: session selection, then defaults. Not a promise that it resolves; custom models may be unverifiable until attempted. */
-  model: ModelRef;
+  /** The configured ref the runtime will try first, if one is set. Custom models may be unverifiable until attempted. */
+  model?: ModelRef;
   usage?: Record<string, number>;
 }
 

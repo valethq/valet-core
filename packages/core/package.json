@@ -6,12 +6,15 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "bin": {
-    "valet": "./src/cli.ts"
+    "valet": "./src/cli.ts",
+    "valet-update": "./src/valet-update.ts"
   },
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@valethq/sdk": "workspace:*"
+    "@clack/prompts": "1.9.0",
+    "@valethq/sdk": "workspace:*",
+    "picocolors": "1.1.1"
   }
 }

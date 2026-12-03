@@ -147,7 +147,7 @@ describe("light fixes", () => {
     expect(validateJsonSchema(2, bounded)).toEqual([]);
   });
 
-  test("valet doctor layers settings.json over config for plugin resolution", async () => {
+  test.each(["doctor", "plugin list"])("valet %s layers settings.json over config", async (command) => {
     const home = mkdtempSync(join(tmpdir(), "valet-doctor-"));
     try {
       writeFileSync(
@@ -158,7 +158,11 @@ describe("light fixes", () => {
         join(home, "settings.json"),
         JSON.stringify({ plugins: { "valet-disabled": { enabled: false } } }),
       );
-      const proc = Bun.spawn(["bun", CLI, "doctor", "--home", home], { stdout: "pipe", stderr: "pipe" });
+      const proc = Bun.spawn([process.execPath, CLI, ...command.split(" "), "--home", home], {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, NO_COLOR: "1" },
+      });
       const [stdout, stderr, code] = await Promise.all([
         new Response(proc.stdout).text(),
         new Response(proc.stderr).text(),
@@ -166,6 +170,8 @@ describe("light fixes", () => {
       ]);
       expect(stderr).toBe("");
       expect(code).toBe(0);
+      expect(stdout).not.toContain("\x1b");
+      expect(stdout.includes("config:")).toBe(command === "doctor");
       expect(stdout).toContain("disabled valet-disabled");
       expect(stdout).not.toMatch(/ok\s+valet-disabled/);
     } finally {

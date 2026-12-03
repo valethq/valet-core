@@ -1,5 +1,5 @@
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Logger, PluginManifest } from "@valethq/sdk";
 import type { ValetConfig } from "./config";
 import { validateManifest } from "./manifest";
@@ -30,11 +30,8 @@ function isPluginDir(base: string, entry: Dirent): boolean {
   }
 }
 
-/** 5.2 step 1: read every "PLUGIN_DIR/manifest.json" under each plugin path. Throws on a duplicate id. */
-export function discoverPlugins(config: ValetConfig, log: Logger): PluginRecord[] {
-  const records: PluginRecord[] = [];
-  const seen = new Map<string, string>();
-  for (const base of config.pluginPaths) {
+export function* pluginDirectories(paths: string[], log: Logger): Generator<string> {
+  for (const base of paths) {
     if (!existsSync(base)) {
       log.debug(`plugin path ${base} does not exist, skipping`);
       continue;
@@ -44,31 +41,39 @@ export function discoverPlugins(config: ValetConfig, log: Logger): PluginRecord[
       .sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const dir = join(base, entry.name);
-      const manifestPath = join(dir, "manifest.json");
-      if (!existsSync(manifestPath)) continue;
-      let raw: unknown;
-      let parseError: string | undefined;
-      try {
-        raw = JSON.parse(readFileSync(manifestPath, "utf8"));
-      } catch (error) {
-        parseError = `manifest.json is not valid JSON: ${(error as Error).message}`;
-      }
-      // spec-gap: an unparseable manifest still occupies a slot, keyed by directory name.
-      const id = isRecord(raw) && typeof raw.id === "string" ? raw.id : entry.name;
-      const prev = seen.get(id);
-      if (prev !== undefined) {
-        throw new Error(`duplicate plugin id "${id}" (${prev} and ${dir})`);
-      }
-      seen.set(id, dir);
-      const rec: PluginRecord = { id, dir, state: "pending" };
-      if (parseError !== undefined) {
-        rec.state = "failed";
-        rec.error = parseError;
-      } else {
-        rec.manifest = raw as PluginManifest;
-      }
-      records.push(rec);
+      if (existsSync(join(dir, "manifest.json"))) yield dir;
     }
+  }
+}
+
+/** 5.2 step 1: read every "PLUGIN_DIR/manifest.json" under each plugin path. Throws on a duplicate id. */
+export function discoverPlugins(config: ValetConfig, log: Logger): PluginRecord[] {
+  const records: PluginRecord[] = [];
+  const seen = new Map<string, string>();
+  for (const dir of pluginDirectories(config.pluginPaths, log)) {
+    const manifestPath = join(dir, "manifest.json");
+    let raw: unknown;
+    let parseError: string | undefined;
+    try {
+      raw = JSON.parse(readFileSync(manifestPath, "utf8"));
+    } catch (error) {
+      parseError = `manifest.json is not valid JSON: ${(error as Error).message}`;
+    }
+    // spec-gap: an unparseable manifest still occupies a slot, keyed by directory name.
+    const id = isRecord(raw) && typeof raw.id === "string" ? raw.id : basename(dir);
+    const prev = seen.get(id);
+    if (prev !== undefined) {
+      throw new Error(`duplicate plugin id "${id}" (${prev} and ${dir})`);
+    }
+    seen.set(id, dir);
+    const rec: PluginRecord = { id, dir, state: "pending" };
+    if (parseError !== undefined) {
+      rec.state = "failed";
+      rec.error = parseError;
+    } else {
+      rec.manifest = raw as PluginManifest;
+    }
+    records.push(rec);
   }
   return records;
 }
