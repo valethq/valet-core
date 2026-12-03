@@ -4,5 +4,8 @@
   "private": true,
   "type": "module",
   "description": "policy@1 provider reading <valetHome>/policy.json.",
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@valethq/sdk": "workspace:*"
+  }
 }

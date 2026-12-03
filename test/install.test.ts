@@ -56,6 +56,14 @@ test.skipIf(skipInstaller)(
       expect(listed.exitCode).toBe(0);
       expect(listed.stdout.toString()).toContain("ok       valet-http@");
 
+      for (const plugin of ["http", "policy"]) {
+        const resolved = Bun.spawnSync([process.execPath, "-e", 'await import("@valethq/sdk")'], {
+          cwd: join(installDir, "plugins", plugin),
+          env,
+        });
+        expect(resolved.exitCode, resolved.stderr.toString()).toBe(0);
+      }
+
       const repeated = Bun.spawnSync([installer], { cwd: root, env });
       expect(repeated.exitCode).toBe(1);
       expect(repeated.stderr.toString()).toContain("already exists");

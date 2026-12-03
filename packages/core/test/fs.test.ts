@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FsError, listDirs, makeDir, normalizeDir } from "../src/control/fs";
 
-const root = mkdtempSync(join(tmpdir(), "valet-fs-"));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "valet-fs-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 mkdirSync(join(root, "beta"));
