@@ -12,6 +12,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@valethq/sdk": "workspace:*"
+    "@valethq/sdk": "workspace:*",
+    "picocolors": "1.1.1"
   }
 }

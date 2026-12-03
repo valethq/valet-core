@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { CORE_API_VERSION } from "@valethq/sdk";
+import pc from "picocolors";
 import { defaultValetHome, loadConfig } from "./config";
 import { createControlServer } from "./control/index";
 import { boot } from "./kernel";
@@ -55,19 +56,21 @@ async function start(args: string[]): Promise<number> {
     });
     return 0;
   } catch (error) {
-    console.error(`valet start failed: ${errorMessage(error)}`);
+    console.error(`${pc.red("valet start failed:")} ${errorMessage(error)}`);
     return 1;
   }
 }
 
-/** Prints config path and plugin discovery results without starting the server. */
-function doctor(args: string[]): number {
+/** Reports plugin discovery results without starting the server or activating plugins. */
+function checkPlugins(args: string[], command: "doctor" | "plugin list"): number {
   const valetHome = flagValue(args, "--home") ?? defaultValetHome();
   let failures = 0;
   try {
     const { configPath, config: fileConfig } = loadConfig(valetHome);
-    console.log(`config: ${configPath}`);
-    console.log(`valet home: ${valetHome}`);
+    if (command === "doctor") {
+      console.log(`${pc.bold("config:")} ${configPath}`);
+      console.log(`${pc.bold("valet home:")} ${valetHome}`);
+    }
     const silent = createLogger({ out: () => {} });
     const config = withEnabled(fileConfig, loadOverlay(valetHome));
     const records = discoverPlugins(config, silent);
@@ -80,10 +83,10 @@ function doctor(args: string[]): number {
       }
     });
     if (records.length === 0) {
-      console.log("plugins: none discovered");
+      console.log(`${pc.bold("plugins:")} ${pc.dim("none discovered")}`);
       return 0;
     }
-    console.log("plugins:");
+    console.log(pc.bold("plugins:"));
     const sorted = records
       .slice()
       .sort(
@@ -95,18 +98,30 @@ function doctor(args: string[]): number {
       const version = rec.manifest?.version ?? "?";
       if (rec.state === "failed") {
         failures += 1;
-        console.log(`  failed   ${rec.id}@${version}  ${rec.error}`);
+        console.log(`  ${pc.red("failed")}   ${pc.bold(rec.id)}@${pc.dim(version)}  ${rec.error}`);
       } else if (rec.state === "disabled") {
-        console.log(`  disabled ${rec.id}@${version}`);
+        console.log(`  ${pc.yellow("disabled")} ${pc.bold(rec.id)}@${pc.dim(version)}`);
       } else {
-        console.log(`  ok       ${rec.id}@${version}  load order ${rec.order}`);
+        console.log(
+          `  ${pc.green("ok")}       ${pc.bold(rec.id)}@${pc.dim(version)}  load order ${rec.order}`,
+        );
       }
     }
   } catch (error) {
-    console.error(`valet doctor failed: ${errorMessage(error)}`);
+    console.error(`${pc.red(`valet ${command} failed:`)} ${errorMessage(error)}`);
     return 1;
   }
   return failures > 0 ? 1 : 0;
+}
+
+function help(write: (text: string) => void): void {
+  write(`${pc.bold("Usage:")} valet <command> [--home <dir>]
+
+${pc.bold("Commands:")}
+  ${pc.cyan("start")}            Start Valet
+  ${pc.cyan("doctor")}           Check config and plugin discovery
+  ${pc.cyan("plugin list")}      List plugins and their discovery status
+  ${pc.cyan("import-openclaw")}  Reserved for OpenClaw import`);
 }
 
 async function main(): Promise<number> {
@@ -115,12 +130,32 @@ async function main(): Promise<number> {
     case "start":
       return start(args);
     case "doctor":
-      return doctor(args);
+      return checkPlugins(args, "doctor");
+    case "plugin": {
+      // spec-gap: the CLI exposes offline plugin discovery as a dedicated command.
+      const [subcommand, ...options] = args;
+      if (
+        subcommand === "list" &&
+        (options.length === 0 || (options.length === 2 && options[0] === "--home" && options[1]))
+      ) {
+        return checkPlugins(options, "plugin list");
+      }
+      const showHelp =
+        (subcommand === "--help" && options.length === 0) ||
+        (subcommand === "list" && options.length === 1 && options[0] === "--help");
+      const write = showHelp ? console.log : console.error;
+      write(`${pc.bold("Usage:")} valet plugin list [--home <dir>]`);
+      return showHelp ? 0 : 2;
+    }
     case "import-openclaw":
       console.log("not implemented in M0");
       return 2;
+    case "--help":
+    case "-h":
+      help(console.log);
+      return 0;
     default:
-      console.error("usage: valet <start|doctor|import-openclaw> [--home <dir>]");
+      help(console.error);
       return 2;
   }
 }
