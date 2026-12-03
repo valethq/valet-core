@@ -14,14 +14,16 @@ bun packages/core/src/cli.ts daemon start
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification.
 
-## Install the CLI on Linux or macOS
+## Install the CLI
 
-From a Git checkout, run `./install.sh` as your user. The installer copies
-the tracked checkout files to `/opt/valet/valet-core` on Linux or
-`~/Library/Application Support/valet/valet-core` on macOS. It installs runtime dependencies there
-and links the commands to `~/.local/bin/valet` and `~/.local/bin/valet-update`. Add
-`~/.local/bin` to your `PATH` to run
-`valet` by name.
+From a Git checkout on Linux or macOS, run `./install.sh` as your user. On Windows, run
+`powershell -ExecutionPolicy Bypass -File .\install.ps1` from the checkout. The installer copies
+the tracked checkout files to `/opt/valet/valet-core` on Linux,
+`~/Library/Application Support/valet/valet-core` on macOS, or
+`%LOCALAPPDATA%\Programs\valet\valet-core` on Windows. It installs runtime dependencies there
+and links the commands to `~/.local/bin/valet` and `~/.local/bin/valet-update` on Linux and macOS.
+On Windows it writes `valet.cmd` and `valet-update.cmd` to `%LOCALAPPDATA%\Programs\valet\bin`.
+Add the printed bin directory to your `PATH` to run `valet` by name.
 
 On Linux, your user needs write access to `/opt/valet`. If that directory does not exist yet, create it first:
 
@@ -33,10 +35,11 @@ If Bun is missing, the installer asks before running the [official Bun installer
 On Linux, Bun's installer requires `unzip`. After installation, follow the printed `PATH` instructions
 and reload your shell if needed.
 
-On either system, run:
+Run the installer for your platform, then check the CLI:
 
 ```sh
-./install.sh
+./install.sh                                             # Linux or macOS
+powershell -ExecutionPolicy Bypass -File .\install.ps1  # Windows
 valet --help
 valet plugin list
 ```
