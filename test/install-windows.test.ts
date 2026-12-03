@@ -25,8 +25,8 @@ test.skipIf(skipInstaller)(
       expect(installed.exitCode, installed.stderr.toString()).toBe(0);
 
       const valet = join(binDir, "valet.cmd");
-      expect(readFileSync(join(binDir, "valet.ps1"), "utf8")).toContain("packages\\core\\src\\cli.ts");
-      expect(readFileSync(join(binDir, "valet-update.ps1"), "utf8")).toContain(
+      expect(readFileSync(join(binDir, "valet.launch.ps1"), "utf8")).toContain("packages\\core\\src\\cli.ts");
+      expect(readFileSync(join(binDir, "valet-update.launch.ps1"), "utf8")).toContain(
         "packages\\core\\src\\valet-update.ts",
       );
       expect(existsSync(join(installDir, ".git"))).toBe(false);

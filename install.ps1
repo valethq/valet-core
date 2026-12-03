@@ -26,7 +26,7 @@ if ([string]::IsNullOrWhiteSpace($installParent) -or [string]::IsNullOrWhiteSpac
   Fail "The install directory must be a full directory path."
 }
 
-foreach ($path in @($InstallDir, (Join-Path $BinDir "valet.cmd"), (Join-Path $BinDir "valet-update.cmd"), (Join-Path $BinDir "valet.ps1"), (Join-Path $BinDir "valet-update.ps1"))) {
+foreach ($path in @($InstallDir, (Join-Path $BinDir "valet.cmd"), (Join-Path $BinDir "valet-update.cmd"), (Join-Path $BinDir "valet.launch.ps1"), (Join-Path $BinDir "valet-update.launch.ps1"))) {
   if (Test-Path $path) { Fail "$path already exists." }
 }
 
@@ -108,11 +108,11 @@ try {
 
 function Write-Launcher([string]$Name, [string]$Target) {
   $commandShim = Join-Path $BinDir "$Name.cmd"
-  $powerShellShim = Join-Path $BinDir "$Name.ps1"
+  $powerShellShim = Join-Path $BinDir "$Name.launch.ps1"
   $escapedBun = $bunPath.Replace("'", "''")
   $escapedTarget = $Target.Replace("'", "''")
-  Set-Content -LiteralPath $powerShellShim -Encoding UTF8 -Value "& '$escapedBun' '$escapedTarget' @args`r`n"
-  Set-Content -LiteralPath $commandShim -Encoding ASCII -Value "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0$Name.ps1`" %*`r`n"
+  Set-Content -LiteralPath $powerShellShim -Encoding UTF8 -Value "& '$escapedBun' '$escapedTarget' @args`r`nexit `$LASTEXITCODE`r`n"
+  Set-Content -LiteralPath $commandShim -Encoding ASCII -Value "@echo off`r`n`"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -File `"%~dp0$Name.launch.ps1`" %*`r`n"
 }
 
 Write-Launcher "valet" (Join-Path $InstallDir "packages\core\src\cli.ts")
