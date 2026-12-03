@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerFrame } from "@valethq/sdk";
@@ -260,7 +260,7 @@ describe("project registration and folder browsing", () => {
         },
       },
     });
-    const dir = mkdtempSync(join(tmpdir(), "valet-reg-"));
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "valet-reg-")));
 
     expect((await post(env.base, "/api/core/projects", { workspaceDir: "relative" })).status).toBe(400);
     expect((await post(env.base, "/api/core/projects", { workspaceDir: join(dir, "nope") })).status).toBe(
@@ -275,7 +275,7 @@ describe("project registration and folder browsing", () => {
 
     expect((await post(env.base, "/api/core/projects", { workspaceDir: dir })).status).toBe(409);
 
-    const other = mkdtempSync(join(tmpdir(), "valet-reg-"));
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "valet-reg-")));
     const moved = await patch(env.base, `/api/core/projects/${project.id}`, { workspaceDir: other });
     expect(moved.status).toBe(200);
     expect(((await moved.json()) as { workspaceDir: string }).workspaceDir).toBe(other);
