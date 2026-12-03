@@ -35,7 +35,8 @@ function checkoutRoot(dir: string): string | undefined {
   return realpathSync(result.stdout.toString().replace(/\r?\n$/, ""));
 }
 
-function assertUpdateable(dir: string): void {
+function skipReason(dir: string): string | undefined {
+  if (!runGit(dir, "remote")) return "No Git remote";
   const head = git(dir, "symbolic-ref", "--quiet", "--short", "HEAD");
   if (head.exitCode !== 0) throw new Error("HEAD is detached");
   const branch = head.stdout.toString().trim();
@@ -43,7 +44,7 @@ function assertUpdateable(dir: string): void {
     git(dir, "config", "--get", `branch.${branch}.remote`).exitCode !== 0 ||
     git(dir, "config", "--get", `branch.${branch}.merge`).exitCode !== 0
   )
-    throw new Error("The current branch has no upstream");
+    return "The current branch has no upstream";
 
   const operations = [
     "MERGE_HEAD",
@@ -92,7 +93,12 @@ async function dirty(dir: string): Promise<boolean> {
 async function updateCheckout(row: UpdateRow, pull: PullOptions): Promise<void> {
   const { dir } = row;
   row.state = "Updating";
-  assertUpdateable(dir);
+  const reason = skipReason(dir);
+  if (reason) {
+    row.state = "Skipped";
+    row.detail = reason;
+    return;
+  }
   if (await dirty(dir)) {
     pull.signal.throwIfAborted();
     const message = `valet-update ${new Date().toISOString()} ${randomUUID()}`;

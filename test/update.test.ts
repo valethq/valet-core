@@ -59,6 +59,12 @@ test.skipIf(!Bun.which("git"))(
       const core = checkout("valet-core", root);
       const blocked = checkout("a-blocked", plugins);
       const healthy = checkout("z-healthy", plugins);
+      const local = checkout("local-only", plugins);
+      git(local.dir, "remote", "remove", "origin");
+      const localDraft = join(local.dir, "draft.txt");
+      writeFileSync(localDraft, "keep in place");
+      const noUpstream = checkout("no-upstream", plugins);
+      git(noUpstream.dir, "checkout", "-b", "work");
       const untracked = join(core.dir, "draft.txt");
       writeFileSync(untracked, "local draft");
       writeFileSync(join(core.dir, "local.txt"), "local staged edit");
@@ -103,12 +109,15 @@ exec "$TEST_REAL_GIT" "$@"
       const output = result.stdout.toString();
       expect(result.exitCode).toBe(1);
       const displayRows = output.split("\n").filter((line) => line.includes("•"));
-      expect(displayRows).toHaveLength(3);
+      expect(displayRows).toHaveLength(5);
       expect(new Set(displayRows.map((line) => line.indexOf("•"))).size).toBe(1);
       expect(new Set(displayRows.map((line) => line.lastIndexOf("•"))).size).toBe(1);
       const normalizedOutput = output.replace(/ +/g, " ");
       expect(normalizedOutput).toContain("a-blocked • Failed • Cannot fast-forward (1 ahead, 1 behind)");
       expect(output).not.toContain("\x1b");
+      expect(normalizedOutput).toContain("local-only • Skipped • No Git remote");
+      expect(normalizedOutput).toContain("no-upstream • Skipped • The current branch has no upstream");
+      expect(readFileSync(localDraft, "utf8")).toBe("keep in place");
       expect(git(core.dir, "rev-parse", "HEAD")).toBe(core.remoteHead);
       expect(git(healthy.dir, "rev-parse", "HEAD")).toBe(healthy.remoteHead);
       expect(git(blocked.dir, "rev-parse", "HEAD")).toBe(blockedHead);
@@ -145,7 +154,7 @@ exec "$TEST_REAL_GIT" "$@"
           expect(plainScreen).toContain("Finished • Already up to date");
           expect(screen).toContain("\x1b[1m\x1b[32mFinished");
           expect(screen).toContain("\x1b[1m\x1b[31mFailed");
-          expect(screen).toContain("\x1b[3A");
+          expect(screen).toContain("\x1b[5A");
           expect(usesFullScreen(screen)).toBe(false);
         } finally {
           interactive.terminal?.close();
