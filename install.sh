@@ -44,14 +44,16 @@ install_parent=$(cd -- "$install_parent" && pwd -P)
 bin_dir=$(cd -- "$bin_dir" && pwd -P)
 install_dir="$install_parent/$install_name"
 link="$bin_dir/valet"
+update_link="$bin_dir/valet-update"
 
 [[ ! -e "$install_dir" && ! -L "$install_dir" ]] || fail "$install_dir already exists."
 [[ ! -e "$link" && ! -L "$link" ]] || fail "$link already exists."
+[[ ! -e "$update_link" && ! -L "$update_link" ]] || fail "$update_link already exists."
 [[ -w "$bin_dir" ]] || fail "$bin_dir must be writable."
 staging=$(mktemp -d "$install_parent/.valet-install.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 printf '%sValet installer%s\n\n' "$bold" "$reset"
-printf '  Install directory  %s\n  Command link       %s\n\n' "$install_dir" "$link"
+printf '  Install directory  %s\n  Command links      %s\n                     %s\n\n' "$install_dir" "$link" "$update_link"
 
 bun_bin_dir=''
 if ! command -v bun >/dev/null; then
@@ -90,7 +92,8 @@ step "Installing Valet dependencies"
 mv -n -- "$checkout" "$install_parent/"
 [[ ! -d "$checkout" ]] || fail "$install_dir already exists."
 ln "$link_flags" -- "$install_dir/packages/core/src/cli.ts" "$link"
-printf '\n%sInstalled%s %s\n' "$green" "$reset" "$link"
+ln "$link_flags" -- "$install_dir/packages/core/src/valet-update.ts" "$update_link"
+printf '\n%sInstalled%s %s and %s\n' "$green" "$reset" "$link" "$update_link"
 path_additions=$bun_bin_dir
 case ":$PATH:" in
   *":$bin_dir:"*) ;;

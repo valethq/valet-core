@@ -19,7 +19,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification
 From a Git checkout, run `./install.sh` as your user. The installer copies
 the tracked checkout files to `/opt/valet/valet-core` on Linux or
 `~/Library/Application Support/valet/valet-core` on macOS. It installs runtime dependencies there
-and links the executable to `~/.local/bin/valet`. Add `~/.local/bin` to your `PATH` to run
+and links the commands to `~/.local/bin/valet` and `~/.local/bin/valet-update`. Add
+`~/.local/bin` to your `PATH` to run
 `valet` by name.
 
 On Linux, your user needs write access to `/opt/valet`. If that directory does not exist yet, create it first:
@@ -45,6 +46,18 @@ installation or binary alone.
 
 `valet plugin list [--home <dir>]` checks local plugin discovery and load order without activating
 plugins. It reports failed plugins and exits with status 1 if any plugin failed those checks.
+
+## Update core and plugins
+
+Run `valet update` or `valet-update` to pull from the current branch's upstream in the core
+checkout and in each Git repository found through the configured plugin paths. Use
+`--home <dir>` to read another Valet home's plugin configuration. Core updates require the CLI to
+run from a Git checkout, including through a symlink to one. A copied install has no Git metadata.
+
+Updates use fast-forward-only pulls. Before pulling a dirty checkout, the updater saves tracked and
+untracked changes in a Git stash and prints the repository path and stash hash. To restore the edits,
+run `git -C <repo> stash apply --index <hash>`. The updater keeps going if a checkout fails and exits
+with status 1 if any update failed.
 
 ## Manage the daemon
 

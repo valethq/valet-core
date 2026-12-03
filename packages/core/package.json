@@ -6,7 +6,8 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "bin": {
-    "valet": "./src/cli.ts"
+    "valet": "./src/cli.ts",
+    "valet-update": "./src/valet-update.ts"
   },
   "exports": {
     ".": "./src/index.ts"

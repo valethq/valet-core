@@ -42,6 +42,11 @@ test.skipIf(skipInstaller)(
       const valet = join(binDir, "valet");
       const target = join(installDir, "packages/core/src/cli.ts");
       expect(readlinkSync(valet)).toBe(target);
+      const updater = join(binDir, "valet-update");
+      expect(readlinkSync(updater)).toBe(join(installDir, "packages/core/src/valet-update.ts"));
+      const updateHelp = Bun.spawnSync([updater, "--help"], { cwd: root, env });
+      expect(updateHelp.exitCode, updateHelp.stderr.toString()).toBe(0);
+      expect(updateHelp.stdout.toString()).toContain("Usage: valet-update");
       expect(existsSync(join(installDir, ".git"))).toBe(false);
 
       const listed = Bun.spawnSync([valet, "plugin", "list", "--home", join(root, "home")], {

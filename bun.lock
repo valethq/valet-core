@@ -17,6 +17,7 @@
       "version": "0.1.0",
       "bin": {
         "valet": "./src/cli.ts",
+        "valet-update": "./src/valet-update.ts",
       },
       "dependencies": {
         "@valethq/sdk": "workspace:*",

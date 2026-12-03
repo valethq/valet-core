@@ -5,6 +5,7 @@ import { daemonCommand } from "./daemon/command";
 import { discoverPlugins, resolvePlugins } from "./loader";
 import { createLogger } from "./log";
 import { buildModel, loadOverlay, withEnabled } from "./settings/index";
+import { updateCommand } from "./update";
 
 function flagValue(args: string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -75,6 +76,7 @@ ${pc.bold("Commands:")}
   ${pc.cyan("daemon")}           Start, stop, and manage the Valet daemon
   ${pc.cyan("doctor")}           Check config and plugin discovery
   ${pc.cyan("plugin list")}      List plugins and their discovery status
+  ${pc.cyan("update")}           Pull updates for core and plugins
   ${pc.cyan("import-openclaw")}  Reserved for OpenClaw import`);
 }
 
@@ -103,6 +105,8 @@ async function main(): Promise<number> {
       write(`${pc.bold("Usage:")} valet plugin list [--home <dir>]`);
       return showHelp ? 0 : 2;
     }
+    case "update":
+      return updateCommand(args);
     case "import-openclaw":
       console.log("not implemented in M0");
       return 2;
