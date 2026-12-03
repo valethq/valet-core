@@ -14,6 +14,27 @@ bun packages/core/src/cli.ts start
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification.
 
+## Install the CLI on Linux
+
+From a Git checkout, run `./install.sh` as your user with Bun on your `PATH`. The installer copies
+the tracked checkout files to `/opt/valet/valet-core`, installs runtime dependencies there, and links
+the executable to `~/.local/bin/valet`. Add `~/.local/bin` to your `PATH` to run `valet` by name.
+
+Your user needs write access to `/opt/valet`. If that directory does not exist yet, create it first:
+
+```sh
+sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/valet
+./install.sh
+valet --help
+valet plugin list
+```
+
+Set `VALET_INSTALL_DIR` and `VALET_BIN_DIR` to use different paths. The installer leaves an existing
+installation or binary alone.
+
+`valet plugin list [--home <dir>]` checks local plugin discovery and load order without activating
+plugins. It reports failed plugins and exits with status 1 if any plugin failed those checks.
+
 ## Rules
 
 - **Caller identity is stamped by core.** Every emit, hook event, store write and scope call
