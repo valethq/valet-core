@@ -54,6 +54,9 @@ checkout and in each Git repository found through the configured plugin paths. U
 `--home <dir>` to read another Valet home's plugin configuration. Core updates require the CLI to
 run from a Git checkout, including through a symlink to one. A copied install has no Git metadata.
 
+The updater runs up to four pulls at once and shows each checkout in a live terminal list. Use
+`--jobs <count>` to set the limit and `--plain --jobs 1` if Git needs to prompt for credentials.
+
 Updates use fast-forward-only pulls. Before pulling a dirty checkout, the updater saves tracked and
 untracked changes in a Git stash and prints the repository path and stash hash. To restore the edits,
 run `git -C <repo> stash apply --index <hash>`. The updater keeps going if a checkout fails and exits

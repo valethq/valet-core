@@ -15,8 +15,8 @@ const updater = join(import.meta.dir, "../packages/core/src/update.ts");
 const cli = join(import.meta.dir, "../packages/core/src/cli.ts");
 
 test.skipIf(!Bun.which("git"))(
-  "updater pulls all checkouts and leaves recoverable stashes",
-  () => {
+  "updater pulls independent checkouts concurrently and leaves recoverable stashes",
+  async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "valet-update-"));
     try {
       const gitConfig = join(root, "empty.gitconfig");
@@ -72,15 +72,96 @@ test.skipIf(!Bun.which("git"))(
       const home = join(root, "valet-home");
       mkdirSync(home);
       writeFileSync(join(home, "config.json"), JSON.stringify({ pluginPaths: [plugins, plugins] }));
-      const script = `import { updateRepositories } from ${JSON.stringify(updater)}; process.exit(updateRepositories(process.argv[1], process.argv[2]));`;
-      const result = Bun.spawnSync([process.execPath, "-e", script, home, core.dir], { env });
+      const script = `import { updateRepositories } from ${JSON.stringify(updater)}; process.exit(await updateRepositories(process.argv[1], process.argv[2], { jobs: 2 }));`;
+      const command = [process.execPath, "-e", script, home, core.dir];
+      let updateEnv: Record<string, string | undefined> = env;
+      const calls = join(root, "pull-calls");
+      if (process.platform !== "win32") {
+        const bin = join(root, "bin");
+        mkdirSync(bin);
+        writeFileSync(
+          join(bin, "git"),
+          `#!/bin/sh
+if [ "$3" = pull ]; then
+  printf 'start\\n' >> "$TEST_PULL_CALLS"
+  printf 'remote: Counting objects: 17%% (1/6)\\r' >&2
+  sleep "\${TEST_PULL_PAUSE:-0.4}"
+  printf 'end\\n' >> "$TEST_PULL_CALLS"
+fi
+exec "$TEST_REAL_GIT" "$@"
+`,
+          { mode: 0o700 },
+        );
+        updateEnv = {
+          ...env,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          TEST_PULL_CALLS: calls,
+          TEST_REAL_GIT: Bun.which("git") ?? undefined,
+        };
+      }
+      const result = Bun.spawnSync(command, { env: updateEnv });
       const output = result.stdout.toString();
       expect(result.exitCode).toBe(1);
-      expect(result.stderr.toString()).toContain(`Update failed ${blocked.dir}`);
+      expect(output).toContain("a-blocked  •  Failed  •  Cannot fast-forward (1 ahead, 1 behind)");
+      expect(output).not.toContain("\x1b");
       expect(git(core.dir, "rev-parse", "HEAD")).toBe(core.remoteHead);
       expect(git(healthy.dir, "rev-parse", "HEAD")).toBe(healthy.remoteHead);
       expect(git(blocked.dir, "rev-parse", "HEAD")).toBe(blockedHead);
-      expect(output.split(`z-healthy ${healthy.dir}`)).toHaveLength(2);
+      expect(output.split("z-healthy  •  Finished")).toHaveLength(2);
+      if (process.platform !== "win32") {
+        let running = 0;
+        let peak = 0;
+        for (const call of readFileSync(calls, "utf8").trim().split("\n")) {
+          running += call === "start" ? 1 : -1;
+          peak = Math.max(peak, running);
+        }
+        expect(peak).toBe(2);
+        let screen = "";
+        const interactive = Bun.spawn(command, {
+          env: { ...updateEnv, TERM: "xterm-256color" },
+          terminal: {
+            cols: 100,
+            rows: 24,
+            data: (_terminal, data) => {
+              screen += Buffer.from(data).toString();
+            },
+          },
+        });
+        try {
+          expect(await interactive.exited).toBe(1);
+          expect(screen).toContain("valet-core  •  Queued");
+          expect(screen).toContain("Counting objects 17%");
+          expect(screen).toContain("Already up to date");
+          expect(screen).toContain("\x1b[?1049l");
+        } finally {
+          interactive.terminal?.close();
+        }
+        let cancelledScreen = "";
+        const cancelling = Bun.spawn(command, {
+          env: { ...updateEnv, TERM: "xterm-256color", TEST_PULL_PAUSE: "5" },
+          terminal: {
+            cols: 100,
+            rows: 24,
+            data: (_terminal, data) => {
+              cancelledScreen += Buffer.from(data).toString();
+            },
+          },
+        });
+        try {
+          const deadline = Date.now() + 3_000;
+          while (!cancelledScreen.includes("Counting objects 17%") && Date.now() < deadline)
+            await Bun.sleep(25);
+          expect(cancelledScreen).toContain("Counting objects 17%");
+          cancelling.kill("SIGINT");
+          expect(await cancelling.exited).toBe(130);
+          expect(cancelledScreen).toContain("Cancelled");
+          expect(cancelledScreen).toContain("\x1b[?1049l");
+        } finally {
+          if (cancelling.exitCode === null && cancelling.signalCode === null) cancelling.kill("SIGINT");
+          await cancelling.exited;
+          cancelling.terminal?.close();
+        }
+      }
 
       const coreStash = git(core.dir, "rev-parse", "refs/stash");
       const blockedStash = git(blocked.dir, "rev-parse", "refs/stash");

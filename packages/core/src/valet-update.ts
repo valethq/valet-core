@@ -2,5 +2,5 @@
 import { updateCommand } from "./update";
 
 if (import.meta.main) {
-  process.exit(updateCommand(process.argv.slice(2), "valet-update"));
+  process.exit(await updateCommand(process.argv.slice(2), "valet-update"));
 }
