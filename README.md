@@ -47,6 +47,23 @@ installation or binary alone.
 `valet plugin list [--home <dir>]` checks local plugin discovery and load order without activating
 plugins. It reports failed plugins and exits with status 1 if any plugin failed those checks.
 
+## Install plugins
+
+`valet plugin install` prompts for a Git remote or a local folder. When Valet has more than one
+configured plugin path, it asks which one to use. Local installs can link to the original folder
+or make an independent copy.
+
+```sh
+valet plugin install --git https://github.com/valethq/valet-exec.git --path ~/.valet/plugins
+valet plugin install --local ./valet-exec --symlink --path ~/.valet/plugins
+valet plugin install --local ./valet-exec --copy --path ~/.valet/plugins
+```
+
+Use `--home <dir>` to read another Valet home's configuration. Git clones retain their repository
+metadata for `valet update`. Clones and copies install production dependencies from `package.json`
+with Bun and lifecycle scripts disabled. Symlinks use the original folder's dependencies. Valet
+discovers the plugin the next time it starts.
+
 ## Update core and plugins
 
 Run `valet update` or `valet-update` to pull from the current branch's upstream in the core

@@ -4,6 +4,7 @@ import { defaultValetHome, loadConfig } from "./config";
 import { daemonCommand } from "./daemon/command";
 import { discoverPlugins, resolvePlugins } from "./loader";
 import { createLogger } from "./log";
+import { pluginInstallCommand } from "./plugin-install";
 import { buildModel, loadOverlay, withEnabled } from "./settings/index";
 import { updateCommand } from "./update";
 
@@ -76,6 +77,7 @@ ${pc.bold("Commands:")}
   ${pc.cyan("daemon")}           Start, stop, and manage the Valet daemon
   ${pc.cyan("doctor")}           Check config and plugin discovery
   ${pc.cyan("plugin list")}      List plugins and their discovery status
+  ${pc.cyan("plugin install")}   Install a plugin from Git or a local folder
   ${pc.cyan("update")}           Pull updates for core and plugins
   ${pc.cyan("import-openclaw")}  Reserved for OpenClaw import`);
 }
@@ -92,6 +94,7 @@ async function main(): Promise<number> {
     case "plugin": {
       // spec-gap: the CLI exposes offline plugin discovery as a dedicated command.
       const [subcommand, ...options] = args;
+      if (subcommand === "install") return pluginInstallCommand(options);
       if (
         subcommand === "list" &&
         (options.length === 0 || (options.length === 2 && options[0] === "--home" && options[1]))
@@ -102,7 +105,8 @@ async function main(): Promise<number> {
         (subcommand === "--help" && options.length === 0) ||
         (subcommand === "list" && options.length === 1 && options[0] === "--help");
       const write = showHelp ? console.log : console.error;
-      write(`${pc.bold("Usage:")} valet plugin list [--home <dir>]`);
+      if (subcommand === "list") write(`${pc.bold("Usage:")} valet plugin list [--home <dir>]`);
+      else write(`${pc.bold("Usage:")} valet plugin <list|install> [options]`);
       return showHelp ? 0 : 2;
     }
     case "update":
