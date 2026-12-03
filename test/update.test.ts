@@ -116,6 +116,11 @@ exec "$TEST_REAL_GIT" "$@"
           peak = Math.max(peak, running);
         }
         expect(peak).toBe(2);
+        const usesFullScreen = (output: string) =>
+          output
+            .split("\x1b[")
+            .slice(1)
+            .some((sequence) => /^(?:\?1049|[0-3]?J|H)/.test(sequence));
         let screen = "";
         const interactive = Bun.spawn(command, {
           env: { ...updateEnv, TERM: "xterm-256color" },
@@ -132,7 +137,8 @@ exec "$TEST_REAL_GIT" "$@"
           expect(screen).toContain("valet-core  •  Queued");
           expect(screen).toContain("Counting objects 17%");
           expect(screen).toContain("Finished  •  Already up to date");
-          expect(screen).toContain("\x1b[?1049l");
+          expect(screen).toContain("\x1b[3A");
+          expect(usesFullScreen(screen)).toBe(false);
         } finally {
           interactive.terminal?.close();
         }
@@ -155,7 +161,7 @@ exec "$TEST_REAL_GIT" "$@"
           cancelling.kill("SIGINT");
           expect(await cancelling.exited).toBe(130);
           expect(cancelledScreen).toContain("Cancelled");
-          expect(cancelledScreen).toContain("\x1b[?1049l");
+          expect(usesFullScreen(cancelledScreen)).toBe(false);
         } finally {
           if (cancelling.exitCode === null && cancelling.signalCode === null) cancelling.kill("SIGINT");
           await cancelling.exited;

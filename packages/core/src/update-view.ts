@@ -44,26 +44,31 @@ export function isUpdateTerminal(): boolean {
 export function updateView(rows: UpdateRow[], interactive: boolean) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let frame = 0;
-  const restore = () => {
-    if (!interactive) return;
-    process.stdout.write("\x1b[?25h\x1b[?1049l");
-    process.off("exit", restore);
-  };
+  let drawn = 0;
+  let columns: number | undefined;
+  let height: number | undefined;
+  const rewind = () => (drawn ? `\x1b[${drawn}A` : "");
+  const sameSize = () => columns === process.stdout.columns && height === process.stdout.rows;
+
   if (interactive) {
-    process.stdout.write("\x1b[?1049h\x1b[?25l");
-    process.once("exit", restore);
     const render = () => {
-      const width = Math.max(1, (process.stdout.columns || 80) - 1);
-      const available = Math.max(1, (process.stdout.rows || 24) - 2);
+      // After a resize the terminal may have reflowed our previous rows.
+      if (!sameSize()) drawn = 0;
+      columns = process.stdout.columns;
+      height = process.stdout.rows;
+      const width = Math.max(1, (columns || 80) - 1);
+      const available = Math.max(1, (height || 24) - 2);
       // On short terminals keep active rows visible and print all results on exit.
       const visible =
         rows.length <= available
           ? rows
           : [...rows.filter(isActive), ...rows.filter((row) => !isActive(row))].slice(0, available - 1);
       const spin = frames[frame++ % frames.length];
-      const lines = visible.map((row) => Bun.sliceAnsi(rowText(row, spin), 0, width));
+      const lines = visible.map((row) => rowText(row, spin));
       if (visible.length < rows.length) lines.push(`${rows.length - visible.length} more checkouts`);
-      process.stdout.write(`\x1b[H\x1b[J${lines.join("\n")}`);
+      const output = lines.map((line) => `\r${Bun.sliceAnsi(line, 0, width)}\x1b[K\n`).join("");
+      process.stdout.write(rewind() + output);
+      drawn = lines.length;
     };
     render();
     timer = setInterval(render, 100);
@@ -71,7 +76,7 @@ export function updateView(rows: UpdateRow[], interactive: boolean) {
 
   return () => {
     clearInterval(timer);
-    restore();
+    if (drawn && sameSize()) process.stdout.write(rewind() + "\r\x1b[K\n".repeat(drawn) + rewind());
     for (const row of rows) console.log(rowText(row));
     for (const row of rows) {
       if (row.stash)
