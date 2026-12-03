@@ -9,7 +9,7 @@ scopes, lifecycle) and a JSON-only HTTP/WebSocket control plane. It serves no UI
 ```sh
 bun install
 bun test
-bun packages/core/src/cli.ts start
+bun packages/core/src/cli.ts daemon start
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the normative specification.
@@ -45,6 +45,20 @@ installation or binary alone.
 
 `valet plugin list [--home <dir>]` checks local plugin discovery and load order without activating
 plugins. It reports failed plugins and exits with status 1 if any plugin failed those checks.
+
+## Manage the daemon
+
+```sh
+valet daemon start
+valet daemon start --detach
+valet daemon status
+valet daemon stop
+```
+
+`start` runs in the terminal by default. Use Ctrl+C to stop it, or run `valet daemon stop` from
+another terminal. Detached output goes to `logs/daemon.log` under the Valet home. These commands
+accept `--home <dir>` and default to `VALET_HOME` or `~/.valet`. Status refers to the daemon for
+that home and exits with status 1 when it is stopped. The old `valet start` spelling still works.
 
 ## Rules
 

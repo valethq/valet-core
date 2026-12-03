@@ -1,9 +1,7 @@
 #!/usr/bin/env bun
-import { CORE_API_VERSION } from "@valethq/sdk";
 import pc from "picocolors";
 import { defaultValetHome, loadConfig } from "./config";
-import { createControlServer } from "./control/index";
-import { boot } from "./kernel";
+import { daemonCommand } from "./daemon/command";
 import { discoverPlugins, resolvePlugins } from "./loader";
 import { createLogger } from "./log";
 import { buildModel, loadOverlay, withEnabled } from "./settings/index";
@@ -15,50 +13,6 @@ function flagValue(args: string[], name: string): string | undefined {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-async function start(args: string[]): Promise<number> {
-  const valetHome = flagValue(args, "--home") ?? defaultValetHome();
-  try {
-    const kernel = await boot({ valetHome });
-    // 5.2 step 6: the control plane starts only after core.ready, and stops first on shutdown.
-    // spec-gap: the built-in listener serves only when no transport@1 plugin (valet-http) is active.
-    const control = createControlServer(kernel);
-    const builtIn = kernel.scopes.providers("transport").length === 0;
-    if (builtIn) control.start();
-    const active = kernel.plugins().filter((p) => p.state === "active").length;
-    const failed = kernel.plugins().filter((p) => p.state === "failed").length;
-    kernel.log.info(`valet ${CORE_API_VERSION} ready: ${active} plugins active, ${failed} failed`, {
-      valetHome,
-      controlPlane: builtIn ? control.baseUrl() : "transport@1",
-      plugins: kernel.plugins(),
-    });
-    await new Promise<void>((resolve) => {
-      let stopping = false;
-      const stop = (): void => {
-        if (stopping) return;
-        stopping = true;
-        control.stop();
-        void kernel.shutdown().then(resolve);
-      };
-      process.on("SIGHUP", () => {
-        void kernel.reload().then((r) => {
-          if (r.ok)
-            kernel.log.info("config reloaded (SIGHUP)", {
-              changed: r.changed,
-              restartRequired: r.restartRequired,
-            });
-          else kernel.log.error("config reload rejected (SIGHUP)", { errors: r.errors });
-        });
-      });
-      process.on("SIGINT", stop);
-      process.on("SIGTERM", stop);
-    });
-    return 0;
-  } catch (error) {
-    console.error(`${pc.red("valet start failed:")} ${errorMessage(error)}`);
-    return 1;
-  }
 }
 
 /** Reports plugin discovery results without starting the server or activating plugins. */
@@ -118,7 +72,7 @@ function help(write: (text: string) => void): void {
   write(`${pc.bold("Usage:")} valet <command> [--home <dir>]
 
 ${pc.bold("Commands:")}
-  ${pc.cyan("start")}            Start Valet
+  ${pc.cyan("daemon")}           Start, stop, and manage the Valet daemon
   ${pc.cyan("doctor")}           Check config and plugin discovery
   ${pc.cyan("plugin list")}      List plugins and their discovery status
   ${pc.cyan("import-openclaw")}  Reserved for OpenClaw import`);
@@ -127,8 +81,10 @@ ${pc.bold("Commands:")}
 async function main(): Promise<number> {
   const [cmd, ...args] = process.argv.slice(2);
   switch (cmd) {
+    case "daemon":
+      return daemonCommand(args, import.meta.path);
     case "start":
-      return start(args);
+      return daemonCommand(["start", ...args], import.meta.path);
     case "doctor":
       return checkPlugins(args, "doctor");
     case "plugin": {
